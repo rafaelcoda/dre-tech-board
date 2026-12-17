@@ -372,7 +372,8 @@ const dreDL = s => {
   const rows=[{l:'Pessoas ativas',k:'g',f:'num',v:hc,acc:'avg'},{l:'(=) Folha total',k:'t',v:tot,acc:'sum'}];
   if(o!=null) rows.push({l:'(−) Orçado',k:'i',v:WIN.map((m,i)=>hc[i]||tot[i]?o:null),acc:'sum'},{l:'Desvio vs orçado',k:'t',f:'sg',tone:true,v:tot.map((x,i)=>hc[i]||x?x-o:null),acc:'sum'},{l:'Desvio %',k:'i',f:'pct',tone:true,v:tot.map((x,i)=>(hc[i]||x)&&o?(x-o)/o*100:null)});
   const cg=Object.keys(s.cargos||{}).sort();
-  if(cg.length){ rows.splice(1,0,...cg.map(c=>({l:c.charAt(0)+c.slice(1).toLowerCase()+' (valor da folha)',k:'i',v:WIN.map(m=>s.cargos[c][m]?s.cargos[c][m].folha:null),acc:'sum'}))); }
+  if(cg.length){ const nm=c=>c.charAt(0)+c.slice(1).toLowerCase();
+    rows.splice(1,0,...cg.flatMap(c=>[{l:nm(c)+' · pessoas',k:'i',f:'num',v:WIN.map(m=>s.cargos[c][m]?s.cargos[c][m].qtd:null),acc:'avg'},{l:nm(c)+' · folha',k:'i',v:WIN.map(m=>s.cargos[c][m]?s.cargos[c][m].folha:null),acc:'sum'}])); }
   rows.push({l:'Custo médio por pessoa',k:'i',v:tot.map((x,i)=>hc[i]?x/hc[i]:null),acc:'avg'},varRow('Variação vs mês anterior',tot,'t'));
   return dreTable(rows);
 };
