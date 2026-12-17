@@ -31,7 +31,7 @@ input,select{background:#fff;border:1px solid var(--line);border-radius:8px;padd
 .gh{padding-top:8px;padding-bottom:8px;font-size:12px;color:var(--mut);background:#fafbfc;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 button.row{width:100%;border:0;border-bottom:1px solid #eef0f3;background:#fff;min-height:40px;font-size:12.5px;text-align:left}
 button.row:hover{background:#f1f5f4}button.row.on{background:#ecf6f4}
-.dre{width:100%;border-collapse:collapse;min-width:1180px;font-size:12.5px}.dre th{font-weight:500;color:var(--mut);text-align:right;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.dre td{padding:7px 8px;text-align:right;border-bottom:1px solid #eef0f3;white-space:nowrap}.dre th:first-child,.dre td:first-child{text-align:left;position:sticky;left:0;background:#fff;min-width:190px;z-index:1}.dre td.i:first-child{padding-left:22px;color:var(--mut)}.dre tr.g td{font-weight:600;background:#fafbfc}.dre tr.g td:first-child{background:#fafbfc}.dre tr.t td{font-weight:600;border-top:1px solid #cfd4db}.dre .cm{background:#ecf6f4}.dre th.cm{color:var(--acc);font-weight:600}.dre .ac{border-left:1px solid var(--line);font-weight:600}
+.dre{width:100%;border-collapse:collapse;min-width:1100px;font-size:12.5px}.dre th{font-weight:500;color:var(--mut);text-align:right;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.dre td{padding:7px 8px;text-align:right;border-bottom:1px solid #eef0f3;white-space:nowrap}.dre th:first-child,.dre td:first-child{text-align:left;position:sticky;left:0;background:#fff;min-width:190px;z-index:1}.dre td.i:first-child{padding-left:22px;color:var(--mut)}.dre tr.g td{font-weight:600;background:#fafbfc}.dre tr.g td:first-child{background:#fafbfc}.dre tr.t td{font-weight:600;border-top:1px solid #cfd4db}.dre .sub{font-size:11px;color:var(--mut);font-weight:400}.dre .cm{background:#ecf6f4}.dre th.cm{color:var(--acc);font-weight:600}.dre .ac{border-left:1px solid var(--line);font-weight:600}
 .r{text-align:right}.up{color:var(--up)}.dn{color:var(--dn)}
 .tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap}
 .t-vol{background:#eff4ff;color:#1d4ed8}.t-pre{background:#fef3c7;color:#92400e}.t-pon{background:#f3e8ff;color:#6d28d9}.t-no{background:#f1f3f5;color:var(--mut)}
@@ -342,7 +342,7 @@ function dreTable(rows){
   rows.forEach(r=>{
     const tr=el('tr',null,r.k||''), f=fmtv[r.f||'brl'];
     tr.append(el('td',r.l,r.k==='i'?'i':''));
-    const cell=(v,cls)=>{ const td=el('td',v==null?'—':f(v),cls||''); if(v!=null&&r.tone&&v!==0) td.classList.add(tone(v)); return td; };
+    const cell=(v,cls)=>{ if(r.f==='pf'&&v){ const td=el('td',null,cls||''); td.append(el('div',brl(v.f)),el('div',num(v.q)+' × '+(v.q?brl(v.f/v.q):'—'),'sub')); return td; } const td=el('td',v==null?'—':f(v),cls||''); if(v!=null&&r.tone&&v!==0) td.classList.add(tone(v)); return td; };
     r.v.forEach((v,i)=>tr.append(cell(v,WIN[i]===CUR?'cm':'')));
     const a=r.acc==='sum'?r.v.reduce((x,y)=>x+(y||0),0):r.acc==='avg'?(()=>{const z=r.v.filter(x=>x!=null&&x!==0);return z.length?z.reduce((x,y)=>x+y,0)/z.length:null})():r.acc==='fn'?r.accv:null;
     tr.append(cell(a,'ac')); tb.append(tr);
