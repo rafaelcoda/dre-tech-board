@@ -100,10 +100,10 @@ button.row.grp{background:#fafbfc;font-weight:600}button.row.grp:hover{backgroun
   </div>
 
   <div id="config" class="cfg hide">
-    <h2>Folha salarial · centros de custo</h2>
+    <h2>Centros de custo (manuais, com cargos e salários)</h2>
     <div class="card scroll"><table id="cc"></table>
-      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input id="ccn" placeholder="Novo centro de custo" aria-label="Novo centro de custo"><input id="ccz" placeholder="Natureza (ex.: Operar)" aria-label="Natureza"><button class="btn" id="ccadd">Adicionar centro de custo</button></div></div>
-    <h2>Centros de custo do orçamento (datalake)</h2>
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input id="ccn" placeholder="Nome do centro de custo (manual)" aria-label="Novo centro de custo"><input id="ccz" placeholder="Natureza (ex.: Operar)" aria-label="Natureza"><button class="btn" id="ccadd">Adicionar centro de custo</button></div></div>
+    <h2>Centros de custo do datalake (folha importada por código)</h2>
     <div class="card scroll"><table id="dl"></table>
       <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input id="dlc" placeholder="Código (ex.: 0001000100030009)" aria-label="Código do centro de custo"><input id="dld" placeholder="Descrição" aria-label="Descrição"><button class="btn" id="dladd">Adicionar</button></div>
       <span class="mut">Os valores mensais são importados do datalake pelo assistente após o cadastro.</span></div>
