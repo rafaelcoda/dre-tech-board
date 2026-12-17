@@ -181,10 +181,10 @@ function addM(m,n){ return new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1+n,1))
 const m1 = v => String(v).slice(0,10);
 
 async function loadData(){
-  const [i,v,p,pl,po,ts,dc,dm] = await Promise.all([
+  const [i,v,p,pl,po,ts,dc,dm,dg] = await Promise.all([
     sb.from('invoices').select('id,supplier_id,reference_month,amount_brl,status,due_date,paid_date,invoice_number,payment_method,suppliers(name,subcategory,categories(name)),departments(name),projects(name)').neq('status','cancelled'),
     sb.from('v_variacao_mensal').select('*'), sb.from('v_provisao_vs_realizado').select('*'),
-    sb.from('pillars').select('id,slug,name,nature,sort_order').order('sort_order'), sb.from('positions').select('*'), sb.from('tech_settings').select('key,value'), sb.from('payroll_cc').select('*').eq('ativo',true), sb.from('payroll_cc_monthly').select('*')]);
+    sb.from('pillars').select('id,slug,name,nature,sort_order').order('sort_order'), sb.from('positions').select('*'), sb.from('tech_settings').select('key,value'), sb.from('payroll_cc').select('*').eq('ativo',true), sb.from('payroll_cc_monthly').select('*'), sb.from('payroll_cc_cargo_monthly').select('*')]);
   if(i.error){ say('Erro ao carregar as faturas.'); return false; }
   INV = i.data.map(r=>({ sid:r.supplier_id, sup:r.suppliers?.name||'—', cat:r.suppliers?.categories?.name||'Sem categoria', sub:r.suppliers?.subcategory||'', m:m1(r.reference_month),
     amt:Number(r.amount_brl)||0, status:r.status, due:r.due_date, paid:r.paid_date, num:r.invoice_number, pay:r.payment_method, dept:r.departments?.name||null, proj:r.projects?.name||null }));
@@ -197,7 +197,7 @@ async function loadData(){
   INV.forEach(x=>{ if(!by.has(x.sid)) by.set(x.sid,{ id:x.sid, sid:x.sid, kind:'sup', name:x.sup, cat:x.cat, sub:x.sub, mon:{}, inv:[] }); const s=by.get(x.sid); s.mon[x.m]=(s.mon[x.m]||0)+x.amt; s.inv.push(x); });
   ITEMS=[...by.values(), ...PIL.map(p=>({ id:'cc:'+p.id, sid:'cc:'+p.id, kind:'cc', pid:p.id, name:p.name, cat:'Folha salarial', sub:p.nature||'', mon:{}, hcm:{}, inv:[] }))];
   (dc.data||[]).forEach(c=>{ const it={ id:'dl:'+c.codigo, sid:'dl:'+c.codigo, kind:'dl', code:c.codigo, name:c.descricao||c.codigo, orc:c.orcado_mensal_brl==null?null:Number(c.orcado_mensal_brl), cat:'Folha salarial', sub:'Datalake', mon:{}, hcm:{}, inv:[] };
-    (dm.data||[]).filter(r=>r.codigo===c.codigo).forEach(r=>{ const m=m1(r.reference_month); it.mon[m]=Number(r.folha_brl)||0; it.hcm[m]=Number(r.qtd)||0; }); ITEMS.push(it); });
+    (dm.data||[]).filter(r=>r.codigo===c.codigo).forEach(r=>{ const m=m1(r.reference_month); it.mon[m]=Number(r.folha_brl)||0; it.hcm[m]=Number(r.qtd)||0; }); it.cargos={}; (dg.data||[]).filter(r=>r.codigo===c.codigo).forEach(r=>{ const m=m1(r.reference_month); (it.cargos[r.cargo]=it.cargos[r.cargo]||{})[m]={qtd:Number(r.qtd)||0,folha:Number(r.folha_brl)||0}; }); ITEMS.push(it); });
   return true;
 }
 async function start(){
@@ -319,7 +319,7 @@ function drawList(){
 
 // ---------- frame 3: detalhe
 const TABS_SUP=[['dre','DRE'],['evo','Evolução'],['why','Por que mudou'],['items','Itens'],['prov','Provisão'],['inv','Faturas'],['dept','Departamentos'],['price','Preço unitário']];
-const TABS_DL=[['dre','DRE'],['evo','Evolução'],['orig','Origem']];
+const TABS_DL=[['dre','DRE'],['cargos','Cargos'],['evo','Evolução'],['orig','Origem']];
 const TABS_CC=[['dre','DRE'],['evo','Evolução'],['cargos','Cargos'],['comp','Composição']];
 function drawDetail(){
   const box=$('detail'); box.replaceChildren();
@@ -371,6 +371,8 @@ const dreDL = s => {
   const tot=WIN.map(m=>s.mon[m]||0), hc=WIN.map(m=>s.hcm[m]||0), o=s.orc;
   const rows=[{l:'Pessoas ativas',k:'g',f:'num',v:hc,acc:'avg'},{l:'(=) Folha total',k:'t',v:tot,acc:'sum'}];
   if(o!=null) rows.push({l:'(−) Orçado',k:'i',v:WIN.map((m,i)=>hc[i]||tot[i]?o:null),acc:'sum'},{l:'Desvio vs orçado',k:'t',f:'sg',tone:true,v:tot.map((x,i)=>hc[i]||x?x-o:null),acc:'sum'},{l:'Desvio %',k:'i',f:'pct',tone:true,v:tot.map((x,i)=>(hc[i]||x)&&o?(x-o)/o*100:null)});
+  const cg=Object.keys(s.cargos||{}).sort();
+  if(cg.length){ rows.splice(1,0,...cg.map(c=>({l:c.charAt(0)+c.slice(1).toLowerCase()+' (valor da folha)',k:'i',v:WIN.map(m=>s.cargos[c][m]?s.cargos[c][m].folha:null),acc:'sum'}))); }
   rows.push({l:'Custo médio por pessoa',k:'i',v:tot.map((x,i)=>hc[i]?x/hc[i]:null),acc:'avg'},varRow('Variação vs mês anterior',tot,'t'));
   return dreTable(rows);
 };
@@ -432,7 +434,17 @@ const VIEWS = {
     const sc=el('div',null,'scroll cfg'); sc.append(t); return sc;
   }
 };
-const VIEWS_DL = { dre: dreDL, evo: evoView, orig:s=>note('Centro de custo '+s.code+' (orçamento/Protheus). Valores vindos do datalake (easy365_folha_hist): folha mensal e pessoas ativas. Se o salário estiver vazio na origem, a folha aparece subestimada ou zerada.') };
+const VIEWS_DL = { dre: dreDL,
+  cargos(s){
+    const cg=Object.keys(s.cargos||{}).sort(); if(!cg.length) return note('O datalake não trouxe cargos para este centro de custo.');
+    const w=el('div',null,'scroll'), inner=el('div',null,null,'min-width:620px'), cols='grid-template-columns:minmax(160px,1.6fr) 80px 130px 130px 130px';
+    inner.append(gridRow(cols,['Cargo','Pessoas','Folha no mês','Folha por pessoa','% da folha'],'h',[1,2,3,4]));
+    const tot=s.cur||0;
+    cg.forEach(c=>{ const x=s.cargos[c][CUR]; if(!x) return; inner.append(gridRow(cols,[c.charAt(0)+c.slice(1).toLowerCase(),num(x.qtd),brl(x.folha),x.qtd?brl(x.folha/x.qtd):'—',tot?(x.folha/tot*100).toFixed(1).replace('.',',')+'%':'—'],'',[1,2,3,4])); });
+    inner.append(gridRow(cols,['Total',num(s.hcm[CUR]||0),brl(tot),s.hcm[CUR]?brl(tot/s.hcm[CUR]):'—','100%'],'h',[1,2,3,4]));
+    w.append(inner);
+    const wrap=el('div'); wrap.append(w,el('div','Valores como estão no datalake (easy365_folha_hist). Cargos com R$ 0,01 estão sem salário preenchido na origem.','mut','margin-top:10px;font-size:12px')); return wrap;
+  }, evo: evoView, orig:s=>note('Centro de custo '+s.code+' (orçamento/Protheus). Valores vindos do datalake (easy365_folha_hist): folha mensal e pessoas ativas. Se o salário estiver vazio na origem, a folha aparece subestimada ou zerada.') };
 const VIEWS_CC = {
   dre: dreCC,
   evo: evoView,
