@@ -110,7 +110,7 @@ function say(t){ $('msg').textContent = t||''; }
 function table(t, head, rows, empty){
   t.replaceChildren();
   if(!rows.length){ const tr=el('tr'), td=el('td',empty||'Sem dados.','empty'); td.colSpan=head.length; tr.append(td); t.append(tr); return; }
-  const tr=el('tr'); head.forEach(h=>tr.append(el('th',h))); t.append(el('thead')).append(tr);
+  const tr=el('tr'); head.forEach(h=>tr.append(el('th',h))); const th=el('thead'); th.append(tr); t.append(th);
   const tb=el('tbody'); rows.forEach(r=>{const x=el('tr'); r.forEach((c,i)=>{ const td=c instanceof Node?(()=>{const d=el('td');d.append(c);return d})():el('td',c); if(i===0)td.className='l'; x.append(td)}); tb.append(x)}); t.append(tb);
 }
 const delta = (cur, prev) => { const s=el('span'); if(prev==null||prev===0){s.textContent='—';return s}
