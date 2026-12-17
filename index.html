@@ -31,6 +31,7 @@ input,select{background:#fff;border:1px solid var(--line);border-radius:8px;padd
 .gh{padding-top:8px;padding-bottom:8px;font-size:12px;color:var(--mut);background:#fafbfc;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 button.row{width:100%;border:0;border-bottom:1px solid #eef0f3;background:#fff;min-height:40px;font-size:12.5px;text-align:left}
 button.row:hover{background:#f1f5f4}button.row.on{background:#ecf6f4}
+.dre{width:100%;border-collapse:collapse;min-width:1020px;font-size:12.5px}.dre th{font-weight:500;color:var(--mut);text-align:right;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}.dre td{padding:7px 8px;text-align:right;border-bottom:1px solid #eef0f3;white-space:nowrap}.dre th:first-child,.dre td:first-child{text-align:left;position:sticky;left:0;background:#fff;min-width:190px;z-index:1}.dre td.i:first-child{padding-left:22px;color:var(--mut)}.dre tr.g td{font-weight:600;background:#fafbfc}.dre tr.g td:first-child{background:#fafbfc}.dre tr.t td{font-weight:600;border-top:1px solid #cfd4db}.dre .cm{background:#ecf6f4}.dre th.cm{color:var(--acc);font-weight:600}.dre .ac{border-left:1px solid var(--line);font-weight:600}
 .r{text-align:right}.up{color:var(--up)}.dn{color:var(--dn)}
 .tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap}
 .t-vol{background:#eff4ff;color:#1d4ed8}.t-pre{background:#fef3c7;color:#92400e}.t-pon{background:#f3e8ff;color:#6d28d9}.t-no{background:#f1f3f5;color:var(--mut)}
@@ -175,7 +176,7 @@ document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{
 
 // ---------- dados
 let INV=[], VAR=[], PRV=[], POS=[], PIL=[], PAR={enc:0.7,benClt:1500,benEst:400}, MONTHS=[], CUR=null, PREV=null, ITEMS=[], SUP=[], WIN=[], DEF=null, FWD=null, MINM=null;
-const S = { sel:null, size:10, page:0, tab:'evo', cat:'', q:'', end:null, group:'none', open:new Set(), planned:true };
+const S = { sel:null, size:10, page:0, tab:'dre', cat:'', q:'', end:null, group:'none', open:new Set(), planned:true };
 function addM(m,n){ return new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1+n,1)).toISOString().slice(0,10); }
 const m1 = v => String(v).slice(0,10);
 
@@ -195,7 +196,7 @@ async function loadData(){
   const by=new Map();
   INV.forEach(x=>{ if(!by.has(x.sid)) by.set(x.sid,{ id:x.sid, sid:x.sid, kind:'sup', name:x.sup, cat:x.cat, sub:x.sub, mon:{}, inv:[] }); const s=by.get(x.sid); s.mon[x.m]=(s.mon[x.m]||0)+x.amt; s.inv.push(x); });
   ITEMS=[...by.values(), ...PIL.map(p=>({ id:'cc:'+p.id, sid:'cc:'+p.id, kind:'cc', pid:p.id, name:p.name, cat:'Folha salarial', sub:p.nature||'', mon:{}, hcm:{}, inv:[] }))];
-  (dc.data||[]).forEach(c=>{ const it={ id:'dl:'+c.codigo, sid:'dl:'+c.codigo, kind:'dl', code:c.codigo, name:c.descricao||c.codigo, cat:'Folha salarial', sub:'Datalake', mon:{}, hcm:{}, inv:[] };
+  (dc.data||[]).forEach(c=>{ const it={ id:'dl:'+c.codigo, sid:'dl:'+c.codigo, kind:'dl', code:c.codigo, name:c.descricao||c.codigo, orc:c.orcado_mensal_brl==null?null:Number(c.orcado_mensal_brl), cat:'Folha salarial', sub:'Datalake', mon:{}, hcm:{}, inv:[] };
     (dm.data||[]).filter(r=>r.codigo===c.codigo).forEach(r=>{ const m=m1(r.reference_month); it.mon[m]=Number(r.folha_brl)||0; it.hcm[m]=Number(r.qtd)||0; }); ITEMS.push(it); });
   return true;
 }
@@ -308,7 +309,7 @@ function drawList(){
     const t=tone(s.delta), p=s.prev?pctv(s.delta/s.prev*100):'—', cs=el('span'); cs.append(el('span',s.cause,'tag '+(CAUSE[s.cause]||'t-no')));
     const cat=el('span',s.sub?s.cat+' › '+s.sub:s.cat,'mut'); cat.title=cat.textContent;
     b.append(el('span',s.name,null,ind),cat,...WIN.map(m=>el('span',s.mon[m]?brl(s.mon[m]):'—','r m'+(m===CUR?' cm':''))),el('span',sg(s.delta),'r '+t),el('span',p,'r '+t),cs);
-    b.onclick=()=>{ S.sel=s.sid; S.tab='evo'; drawList(); drawDetail(); };
+    b.onclick=()=>{ S.sel=s.sid; S.tab='dre'; drawList(); drawDetail(); };
     rows.append(b);
   });
   const from=total?S.page*S.size+1:0, unit=S.group==='none'?'':' grupos';
@@ -317,14 +318,14 @@ function drawList(){
 }
 
 // ---------- frame 3: detalhe
-const TABS_SUP=[['evo','Evolução'],['why','Por que mudou'],['items','Itens'],['prov','Provisão'],['inv','Faturas'],['dept','Departamentos'],['price','Preço unitário']];
-const TABS_DL=[['evo','Evolução'],['orig','Origem']];
-const TABS_CC=[['evo','Evolução'],['cargos','Cargos'],['comp','Composição']];
+const TABS_SUP=[['dre','DRE'],['evo','Evolução'],['why','Por que mudou'],['items','Itens'],['prov','Provisão'],['inv','Faturas'],['dept','Departamentos'],['price','Preço unitário']];
+const TABS_DL=[['dre','DRE'],['evo','Evolução'],['orig','Origem']];
+const TABS_CC=[['dre','DRE'],['evo','Evolução'],['cargos','Cargos'],['comp','Composição']];
 function drawDetail(){
   const box=$('detail'); box.replaceChildren();
   const s=SUP.find(x=>x.sid===S.sel);
   if(!s){ box.append(el('div','Selecione um item na lista.','empty')); return; }
-  const tabsDef = s.kind==='cc' ? TABS_CC : s.kind==='dl' ? TABS_DL : TABS_SUP; if(!tabsDef.some(t=>t[0]===S.tab)) S.tab='evo';
+  const tabsDef = s.kind==='cc' ? TABS_CC : s.kind==='dl' ? TABS_DL : TABS_SUP; if(!tabsDef.some(t=>t[0]===S.tab)) S.tab='dre';
   const dh=el('div',null,'dh'), l=el('div');
   l.append(el('h2',s.name,null,'font-size:18px'),el('div',s.kind==='cc'||s.kind==='dl'?`Folha salarial${s.sub?' · '+s.sub:''} · ${Math.round(s.hcm[CUR]||0)} pessoa(s) no mês`:`${s.cat}${s.sub?' › '+s.sub:''} · ${s.inv.length} fatura(s) lançada(s)`,'mut'));
   const r=el('div',null,null,'text-align:right'); r.append(el('div',mlab(CUR),'mut','font-size:12px'),el('strong',brl(s.cur),null,'font-size:22px;font-weight:600'),el('span',` ${sg(s.delta)}${s.prev?' ('+pctv(s.delta/s.prev*100)+')':''}`,tone(s.delta),'font-size:13px;font-weight:500'));
@@ -333,6 +334,46 @@ function drawDetail(){
   tabsDef.forEach(([k,lab])=>{ const b=el('button',lab,S.tab===k?'on':''); b.type='button'; b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.tab===k)); b.onclick=()=>{S.tab=k;drawDetail()}; tabs.append(b); });
   box.append(dh,tabs,(s.kind==='cc'?VIEWS_CC:s.kind==='dl'?VIEWS_DL:VIEWS)[S.tab](s));
 }
+const fmtv={ brl:v=>brl(v), sg:v=>v?sg(v):'R$ 0', num:v=>num(Math.round(v*10)/10), pct:v=>pctv(v) };
+function dreTable(rows){
+  const w=el('div',null,'scroll'), t=el('table',null,'dre'), hd=el('tr'); hd.append(el('th',''));
+  WIN.forEach(m=>hd.append(el('th',mlab(m),m===CUR?'cm':''))); hd.append(el('th','Acumulado','ac'));
+  const th=el('thead'); th.append(hd); t.append(th); const tb=el('tbody');
+  rows.forEach(r=>{
+    const tr=el('tr',null,r.k||''), f=fmtv[r.f||'brl'];
+    tr.append(el('td',r.l,r.k==='i'?'i':''));
+    const cell=(v,cls)=>{ const td=el('td',v==null?'—':f(v),cls||''); if(v!=null&&r.tone&&v!==0) td.classList.add(tone(v)); return td; };
+    r.v.forEach((v,i)=>tr.append(cell(v,WIN[i]===CUR?'cm':'')));
+    const a=r.acc==='sum'?r.v.reduce((x,y)=>x+(y||0),0):r.acc==='avg'?(()=>{const z=r.v.filter(x=>x!=null&&x!==0);return z.length?z.reduce((x,y)=>x+y,0)/z.length:null})():r.acc==='fn'?r.accv:null;
+    tr.append(cell(a,'ac')); tb.append(tr);
+  });
+  t.append(tb); w.append(t); return w;
+}
+const prevOf = (arr,i) => i>0 ? arr[i-1] : null;
+const varRow = (l,arr,k) => ({ l, k:k||'i', f:'sg', tone:true, v:arr.map((x,i)=>i===0?null:(x||0)-(arr[i-1]||0)) });
+function ccBreak(s,m){ let sal=0,enc=0,ben=0,hc=0; POS.filter(p=>p.pillar_id===s.pid&&posOn(p,m)).forEach(p=>{ const c=posCost(p); sal+=c.sal; enc+=c.enc; ben+=c.ben; hc+=(+p.headcount||0); }); return {sal,enc,ben,hc}; }
+const dreSup = s => {
+  const vals=WIN.map(m=>s.mon[m]||0), pv=WIN.map(m=>{ const r=rowsFor(PRV,s,m); return r.length?r.reduce((a,x)=>a+(+x.provisao_brl||0),0):null; });
+  const ef=k=>WIN.map(m=>{ const r=rowsFor(VAR,s,m).filter(x=>x.qty_ant!=null); return r.length?r.reduce((a,x)=>a+(+x[k]||0),0):null; });
+  const nf=WIN.map(m=>s.inv.filter(x=>x.m===m).length);
+  const rows=[{l:'(=) Custo realizado',k:'t',v:vals,acc:'sum'},{l:'Nº de faturas',k:'i',f:'num',v:nf,acc:'sum'}];
+  if(pv.some(x=>x!=null)){ rows.push({l:'(−) Provisão',k:'i',v:pv,acc:'sum'},{l:'Desvio vs provisão',k:'t',f:'sg',tone:true,v:vals.map((x,i)=>pv[i]==null?null:x-pv[i]),acc:'sum'},{l:'Desvio %',k:'i',f:'pct',tone:true,v:vals.map((x,i)=>pv[i]?(x-pv[i])/pv[i]*100:null)}); }
+  rows.push(varRow('Variação vs mês anterior',vals,'t'),{l:'Variação %',k:'i',f:'pct',tone:true,v:vals.map((x,i)=>i&&vals[i-1]?(x-vals[i-1])/vals[i-1]*100:null)});
+  const hasE=ef('efeito_volume_brl').some(x=>x!=null);
+  if(hasE) rows.push({l:'Explicação da variação',k:'g',v:WIN.map(()=>null)},{l:'Efeito volume',k:'i',f:'sg',tone:true,v:ef('efeito_volume_brl')},{l:'Efeito preço',k:'i',f:'sg',tone:true,v:ef('efeito_preco_brl')},{l:'Efeito pontual',k:'i',f:'sg',tone:true,v:ef('efeito_pontual_brl')});
+  return dreTable(rows);
+};
+const dreCC = s => {
+  const b=WIN.map(m=>ccBreak(s,m)), tot=WIN.map(m=>s.mon[m]||0);
+  return dreTable([{l:'Pessoas ativas',k:'g',f:'num',v:b.map(x=>x.hc),acc:'avg'},{l:'Salários',k:'i',v:b.map(x=>x.sal),acc:'sum'},{l:'Encargos CLT',k:'i',v:b.map(x=>x.enc),acc:'sum'},{l:'Benefícios',k:'i',v:b.map(x=>x.ben),acc:'sum'},{l:'(=) Folha total',k:'t',v:tot,acc:'sum'},{l:'Custo médio por pessoa',k:'i',v:tot.map((x,i)=>b[i].hc?x/b[i].hc:null),acc:'avg'},varRow('Variação vs mês anterior',tot,'t')]);
+};
+const dreDL = s => {
+  const tot=WIN.map(m=>s.mon[m]||0), hc=WIN.map(m=>s.hcm[m]||0), o=s.orc;
+  const rows=[{l:'Pessoas ativas',k:'g',f:'num',v:hc,acc:'avg'},{l:'(=) Folha total',k:'t',v:tot,acc:'sum'}];
+  if(o!=null) rows.push({l:'(−) Orçado',k:'i',v:WIN.map((m,i)=>hc[i]||tot[i]?o:null),acc:'sum'},{l:'Desvio vs orçado',k:'t',f:'sg',tone:true,v:tot.map((x,i)=>hc[i]||x?x-o:null),acc:'sum'},{l:'Desvio %',k:'i',f:'pct',tone:true,v:tot.map((x,i)=>(hc[i]||x)&&o?(x-o)/o*100:null)});
+  rows.push({l:'Custo médio por pessoa',k:'i',v:tot.map((x,i)=>hc[i]?x/hc[i]:null),acc:'avg'},varRow('Variação vs mês anterior',tot,'t'));
+  return dreTable(rows);
+};
 const rowsFor = (arr,s,m) => arr.filter(r=>r.supplier_id===s.sid && m1(r.reference_month)===m);
 const note = t => el('div',t,'empty');
 const gridRow=(cols,cells,cls,align)=>{ const r=el('div',null,'tb'+(cls?' '+cls:'')); r.style.cssText=cols; cells.forEach((c,i)=>{ const x=c instanceof Node?c:el('span',c,(align||[]).includes(i)?'r':''); r.append(x); }); return r; };
@@ -343,6 +384,7 @@ const evoView = s => {
   return w;
 };
 const VIEWS = {
+  dre: dreSup,
   evo: evoView,
   why(s){
     if(!s.hasDetail) return note('Sem detalhe por item neste mês. Cadastre os itens em Configurações e lance as linhas da fatura para ver quanto veio de volume, preço e eventos pontuais.');
@@ -390,8 +432,9 @@ const VIEWS = {
     const sc=el('div',null,'scroll cfg'); sc.append(t); return sc;
   }
 };
-const VIEWS_DL = { evo: evoView, orig:s=>note('Centro de custo '+s.code+' (orçamento/Protheus). Valores vindos do datalake (easy365_folha_hist): folha mensal e pessoas ativas. Se o salário estiver vazio na origem, a folha aparece subestimada ou zerada.') };
+const VIEWS_DL = { dre: dreDL, evo: evoView, orig:s=>note('Centro de custo '+s.code+' (orçamento/Protheus). Valores vindos do datalake (easy365_folha_hist): folha mensal e pessoas ativas. Se o salário estiver vazio na origem, a folha aparece subestimada ou zerada.') };
 const VIEWS_CC = {
+  dre: dreCC,
   evo: evoView,
   cargos(s){
     const ps=POS.filter(p=>p.pillar_id===s.pid).sort((a,b)=>String(a.role).localeCompare(String(b.role)));
@@ -437,8 +480,8 @@ async function loadConfig(){
   $('ccsel').onchange=loadPos; loadPos();
 
   const dcs=(await sb.from('payroll_cc').select('*').order('codigo')).data||[];
-  tbl($('dl'),['Código','Descrição','Ativo',''],dcs.map(c=>{ const d=inp('text',c.descricao||'','w1','Descrição'); d.style.width='240px'; const a=inp('checkbox','','','Ativo'); a.checked=c.ativo; const b=el('button','Salvar','btn');
-    b.onclick=()=>cfgSave(sb.from('payroll_cc').update({descricao:d.value.trim()||null,ativo:a.checked}).eq('codigo',c.codigo).select('codigo'),'Salvo.'); return [c.codigo,d,a,b]; }),'Nenhum centro de custo do datalake.');
+  tbl($('dl'),['Código','Descrição','Orçado mensal (R$)','Ativo',''],dcs.map(c=>{ const d=inp('text',c.descricao||'','w1','Descrição'); d.style.width='240px'; const o=inp('number',c.orcado_mensal_brl??'','','Orçado mensal'); o.step='0.01'; o.min='0'; const a=inp('checkbox','','','Ativo'); a.checked=c.ativo; const b=el('button','Salvar','btn');
+    b.onclick=()=>cfgSave(sb.from('payroll_cc').update({descricao:d.value.trim()||null,orcado_mensal_brl:o.value===''?null:Number(o.value),ativo:a.checked}).eq('codigo',c.codigo).select('codigo'),'Salvo.'); return [c.codigo,d,o,a,b]; }),'Nenhum centro de custo do datalake.');
   $('dladd').onclick=async()=>{ const c=$('dlc').value.replace(/\D/g,''); if(!c) return; const ok=await cfgSave(sb.from('payroll_cc').insert({codigo:c,descricao:$('dld').value.trim()||null}).select('codigo'),'Adicionado. Peça ao assistente para importar os valores.','Erro (código já existe?).'); if(ok){ $('dlc').value=''; $('dld').value=''; loadConfig(); } };
   // parâmetros
   const P=[['encargos_clt_pct','Encargos CLT sobre o salário (%)',PAR.enc*100,v=>v/100],['beneficios_clt_mes_brl','Benefícios por CLT (R$/mês)',PAR.benClt,v=>v],['beneficios_estagio_mes_brl','Benefícios por estagiário (R$/mês)',PAR.benEst,v=>v]];
