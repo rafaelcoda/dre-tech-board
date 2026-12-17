@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRE Tecnologia · Grupo Ricci</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Fraunces:wght@600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+:root{--bg:#0b1020;--card:#131a30;--line:#222c4a;--txt:#e8ecf8;--mut:#8b95b5;--acc:#4ade80;--red:#f87171;--amb:#fbbf24;--blue:#60a5fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 'DM Sans',system-ui,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:14px 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--acc);color:#06210f;display:grid;place-items:center;font-weight:700}
+h1{font:600 20px Fraunces,serif;margin:0}small,.mut{color:var(--mut)}
+nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav button{background:none;border:1px solid transparent;color:var(--mut);padding:7px 14px;border-radius:8px;cursor:pointer;font:inherit}
+nav button.on{background:var(--card);border-color:var(--line);color:var(--txt)}
+main{padding:20px 24px;max-width:1280px;margin:0 auto}
+.grid{display:grid;gap:14px}.k4{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}.k2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi b{display:block;font:600 24px Fraunces,serif;margin-top:4px}
+table{width:100%;border-collapse:collapse}th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th.l,td.l{text-align:left}th{color:var(--mut);font-weight:500;font-size:12px}
+.up{color:var(--red)}.down{color:var(--acc)}.tag{padding:2px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line)}
+.tag.vol{color:var(--blue)}.tag.pre{color:var(--amb)}.tag.pon{color:#c084fc}.tag.al{color:var(--red);border-color:var(--red)}
+.bar{display:flex;gap:10px;align-items:center;margin:0 0 14px;flex-wrap:wrap}
+select,input{background:#0e1428;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit}
+input[type=number]{width:120px;text-align:right}
+button.p{background:var(--acc);color:#06210f;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer}
+button.s{background:none;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 12px;cursor:pointer}
+h2{font-size:15px;margin:22px 0 10px}.hide{display:none!important}
+#login{max-width:340px;margin:12vh auto;display:grid;gap:10px}#msg{min-height:20px}
+.scroll{overflow-x:auto}.empty{padding:24px;text-align:center;color:var(--mut)}
+</style>
+</head>
+<body>
+<section id="login" class="card hide">
+  <div class="logo">GR</div><h1>DRE Tecnologia</h1><small>Acesso restrito · Grupo Ricci</small>
+  <input id="em" type="email" placeholder="E-mail" autocomplete="username">
+  <input id="pw" type="password" placeholder="Senha" autocomplete="current-password">
+  <button class="p" id="go">Entrar</button><div id="lmsg" class="up"></div>
+</section>
+
+<div id="app" class="hide">
+<header>
+  <div class="logo">GR</div>
+  <div><h1>DRE Tecnologia</h1><small>Custos, variação e provisão por fornecedor</small></div>
+  <nav id="tabs">
+    <button data-t="geral" class="on">Visão geral</button>
+    <button data-t="variacao">Variação</button>
+    <button data-t="provisao">Provisão</button>
+    <button data-t="config">Configurações</button>
+  </nav>
+</header>
+<main>
+  <div id="msg" class="mut"></div>
+
+  <section id="t-geral">
+    <div class="grid k4" id="kpis"></div>
+    <div class="grid k2" style="margin-top:14px">
+      <div class="card"><b>Custo mensal por categoria (R$)</b><canvas id="ch" height="150"></canvas></div>
+      <div class="card scroll"><b>Fornecedores · mês atual vs anterior</b><table id="tg"></table></div>
+    </div>
+  </section>
+
+  <section id="t-variacao" class="hide">
+    <div class="bar"><label>Mês de competência <select id="mv"></select></label>
+      <small>Variação = efeito volume (qtd) + efeito preço (unitário) + efeito pontual (multas, ajustes)</small></div>
+    <div class="card scroll"><table id="tv"></table></div>
+  </section>
+
+  <section id="t-provisao" class="hide">
+    <div class="bar"><label>Mês <select id="mp"></select></label>
+      <small>Provisão = quantidade prevista × preço unitário contratado</small></div>
+    <div class="card scroll"><table id="tp"></table></div>
+  </section>
+
+  <section id="t-config" class="hide">
+    <h2>Itens e preços unitários contratados</h2>
+    <div class="card scroll"><table id="ci"></table>
+      <div class="bar" style="margin-top:12px">
+        <select id="ns"></select><input id="nn" placeholder="Novo item (ex.: Notebook locado)">
+        <select id="nt"><option value="equipamento">equipamento</option><option value="linha">linha</option><option value="licenca">licença</option><option value="servico">serviço</option><option value="outro">outro</option></select>
+        <button class="s" id="add">Adicionar item</button></div></div>
+
+    <h2>Quantidade ativa por mês</h2>
+    <div class="bar"><label>Mês <input type="month" id="im"></label><small>Equipamentos, linhas ou licenças ativos no mês</small></div>
+    <div class="card scroll"><table id="cq"></table></div>
+
+    <h2>Limites de alerta por fornecedor</h2>
+    <div class="card scroll"><table id="ca"></table><small class="mut">Padrão: 5% ou R$ 1.000 (o maior valor dispara o alerta).</small></div>
+
+    <h2>Conta</h2>
+    <div class="bar"><input id="np" type="password" placeholder="Nova senha (mín. 8)"><button class="s" id="chp">Alterar senha</button><button class="s" id="out">Sair</button></div>
+  </section>
+</main>
+</div>
+
+<script src="config.js"></script>
+<script>
+const sb = supabase.createClient(APP_CONFIG.SUPABASE_URL, APP_CONFIG.SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const brl = v => v==null ? '—' : Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const num = v => v==null ? '—' : Number(v).toLocaleString('pt-BR');
+const mlabel = d => { const [y,m]=String(d).slice(0,10).split('-'); return `${m}/${y}`; };
+const el = (tag, txt, cls) => { const e=document.createElement(tag); if(txt!=null) e.textContent=txt; if(cls) e.className=cls; return e; };
+function say(t){ $('msg').textContent = t||''; }
+function table(t, head, rows, empty){
+  t.replaceChildren();
+  if(!rows.length){ const tr=el('tr'), td=el('td',empty||'Sem dados.','empty'); td.colSpan=head.length; tr.append(td); t.append(tr); return; }
+  const tr=el('tr'); head.forEach(h=>tr.append(el('th',h))); t.append(el('thead')).append(tr);
+  const tb=el('tbody'); rows.forEach(r=>{const x=el('tr'); r.forEach((c,i)=>{ const td=c instanceof Node?(()=>{const d=el('td');d.append(c);return d})():el('td',c); if(i===0)td.className='l'; x.append(td)}); tb.append(x)}); t.append(tb);
+}
+const delta = (cur, prev) => { const s=el('span'); if(prev==null||prev===0){s.textContent='—';return s}
+  const d=(cur-prev)/prev*100; s.textContent=(d>0?'+':'')+d.toFixed(1)+'%'; s.className=d>0.05?'up':d<-0.05?'down':''; return s; };
+const sgn = v => v==null?'—':(v>0?'+':'')+brl(v);
+
+// ---- sessão
+async function boot(){
+  const { data:{ session } } = await sb.auth.getSession();
+  session ? start() : ($('login').classList.remove('hide'), $('app').classList.add('hide'));
+}
+$('go').onclick = async () => {
+  $('lmsg').textContent='';
+  const { error } = await sb.auth.signInWithPassword({ email:$('em').value.trim(), password:$('pw').value });
+  if(error) $('lmsg').textContent='E-mail ou senha inválidos.'; else { $('login').classList.add('hide'); start(); }
+};
+$('pw').onkeydown = e => { if(e.key==='Enter') $('go').click(); };
+$('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('chp').onclick = async () => {
+  const p=$('np').value; if(p.length<8) return say('A senha precisa ter ao menos 8 caracteres.');
+  const { error } = await sb.auth.updateUser({ password:p }); say(error?'Não foi possível alterar a senha.':'Senha alterada.'); $('np').value='';
+};
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  ['geral','variacao','provisao','config'].forEach(t=>$('t-'+t).classList.toggle('hide',t!==b.dataset.t));
+  if(b.dataset.t==='config') loadConfig();
+});
+
+let chart;
+async function start(){
+  $('app').classList.remove('hide'); say('Carregando…');
+  await Promise.all([loadGeral(), loadVariacao(), loadProvisao()]);
+  say('');
+}
+
+// ---- visão geral
+async function loadGeral(){
+  const { data, error } = await sb.from('v_monthly_costs').select('*');
+  if(error) return say('Erro ao carregar custos.');
+  const months=[...new Set(data.map(r=>String(r.month).slice(0,10)))].sort();
+  const cur=months.at(-1), prev=months.at(-2);
+  const tot=m=>data.filter(r=>String(r.month).slice(0,10)===m).reduce((s,r)=>s+Number(r.total_brl),0);
+  $('kpis').replaceChildren(...[
+    ['Mês de referência', cur?mlabel(cur):'—'],
+    ['Custo do mês', brl(tot(cur))],
+    ['Mês anterior', prev?brl(tot(prev)):'—'],
+  ].map(([l,v])=>{const c=el('div',null,'card kpi');c.append(el('small',l),el('b',v));return c}));
+  const k=el('div',null,'card kpi'); k.append(el('small','Variação'), (()=>{const b=el('b'); b.append(delta(tot(cur),prev?tot(prev):null)); return b})()); $('kpis').append(k);
+
+  const cats=[...new Set(data.map(r=>r.category))];
+  const col=Object.fromEntries(data.map(r=>[r.category,r.category_color||'#60a5fa']));
+  chart?.destroy();
+  chart=new Chart($('ch'),{type:'bar',data:{labels:months.map(mlabel),datasets:cats.map(c=>({label:c,backgroundColor:col[c],
+    data:months.map(m=>data.filter(r=>r.category===c&&String(r.month).slice(0,10)===m).reduce((s,r)=>s+Number(r.total_brl),0))}))},
+    options:{scales:{x:{stacked:true,ticks:{color:'#8b95b5'}},y:{stacked:true,ticks:{color:'#8b95b5'}}},plugins:{legend:{labels:{color:'#e8ecf8'}}}}});
+  const by=(m,s)=>data.filter(r=>String(r.month).slice(0,10)===m&&r.supplier===s).reduce((a,r)=>a+Number(r.total_brl),0);
+  const sup=[...new Set(data.filter(r=>String(r.month).slice(0,10)===cur||String(r.month).slice(0,10)===prev).map(r=>r.supplier))];
+  table($('tg'),['Fornecedor','Atual','Anterior','Δ'],sup.map(s=>[s,brl(by(cur,s)),brl(prev?by(prev,s):null),delta(by(cur,s),prev?by(prev,s):null)]).sort((a,b)=>0));
+}
+
+// ---- variação
+let VAR=[];
+async function loadVariacao(){
+  const { data, error } = await sb.from('v_variacao_mensal').select('*').order('reference_month');
+  if(error) return say('Erro ao carregar variação.');
+  VAR=data; const ms=[...new Set(VAR.map(r=>String(r.reference_month).slice(0,10)))].sort().reverse();
+  $('mv').replaceChildren(...ms.map(m=>{const o=el('option',mlabel(m));o.value=m;return o})); $('mv').onchange=renderVar; renderVar();
+}
+function renderVar(){
+  const m=$('mv').value, rows=VAR.filter(r=>String(r.reference_month).slice(0,10)===m);
+  table($('tv'),['Fornecedor / item','Qtd ant.','Qtd','Volume','Preço','Pontual','Variação total','Causa principal'],
+    rows.map(r=>{
+      const ef={Volume:Math.abs(r.efeito_volume_brl||0),Preço:Math.abs(r.efeito_preco_brl||0),Pontual:Math.abs(r.efeito_pontual_brl||0)};
+      const top=Object.entries(ef).sort((a,b)=>b[1]-a[1])[0]; const cls={Volume:'vol',Preço:'pre',Pontual:'pon'}[top[0]];
+      const tg=top[1]>0?el('span',top[0],'tag '+cls):el('span','—');
+      const tot=el('span',sgn(r.variacao_total_brl)); tot.className=r.variacao_total_brl>0?'up':r.variacao_total_brl<0?'down':'';
+      return [`${r.supplier} · ${r.item}`,num(r.qty_ant),num(r.qty),sgn(r.efeito_volume_brl),sgn(r.efeito_preco_brl),sgn(r.efeito_pontual_brl),tot,tg];
+    }),'Sem faturas detalhadas por item neste mês. Lance as linhas da fatura (invoice_lines) para ver a causa da variação.');
+}
+
+// ---- provisão
+let PRV=[];
+async function loadProvisao(){
+  const { data, error } = await sb.from('v_provisao_vs_realizado').select('*').order('reference_month');
+  if(error) return say('Erro ao carregar provisão.');
+  PRV=data; const ms=[...new Set(PRV.map(r=>String(r.reference_month).slice(0,10)))].sort().reverse();
+  $('mp').replaceChildren(...ms.map(m=>{const o=el('option',mlabel(m));o.value=m;return o})); $('mp').onchange=renderPrv; renderPrv();
+}
+function renderPrv(){
+  const m=$('mp').value, rows=PRV.filter(r=>String(r.reference_month).slice(0,10)===m);
+  table($('tp'),['Fornecedor / item','Qtd prevista','Provisão','Realizado','Desvio','Desvio %','Alerta'],
+    rows.map(r=>[`${r.supplier} · ${r.item}`,num(r.qty_prevista),brl(r.provisao_brl),brl(r.realizado_recorrente_brl),sgn(r.desvio_brl),r.desvio_pct==null?'—':r.desvio_pct+'%',r.alerta?el('span','Revisar','tag al'):'ok']),
+    'Sem quantidades cadastradas para este mês. Preencha em Configurações.');
+}
+
+// ---- configurações
+async function loadConfig(){
+  const [it, sp, al] = await Promise.all([
+    sb.from('supplier_items').select('id,name,item_type,unit_price_brl,active,suppliers(name)').order('name'),
+    sb.from('suppliers').select('id,name').order('name'),
+    sb.from('alert_rules').select('*')]);
+  if(it.error||sp.error) return say('Erro ao carregar configurações (seu e-mail está liberado?).');
+  const items=it.data.sort((a,b)=>a.suppliers.name.localeCompare(b.suppliers.name));
+  $('ns').replaceChildren(...sp.data.map(s=>{const o=el('option',s.name);o.value=s.id;return o}));
+
+  table($('ci'),['Fornecedor / item','Tipo','Preço unitário (R$)',''],items.map(i=>{
+    const inp=el('input'); inp.type='number'; inp.step='0.01'; inp.min='0'; inp.value=i.unit_price_brl;
+    const b=el('button','Salvar','s'); b.onclick=async()=>{ const {error}=await sb.from('supplier_items').update({unit_price_brl:Number(inp.value)||0}).eq('id',i.id); say(error?'Erro ao salvar.':'Preço salvo.'); loadProvisao(); };
+    return [`${i.suppliers.name} · ${i.name}`,i.item_type,inp,b];
+  }));
+  $('add').onclick=async()=>{ const n=$('nn').value.trim(); if(!n) return;
+    const {error}=await sb.from('supplier_items').insert({supplier_id:$('ns').value,name:n,item_type:$('nt').value,unit_price_brl:0}); say(error?'Erro (item já existe?).':'Item adicionado.'); $('nn').value=''; loadConfig(); };
+
+  if(!$('im').value) $('im').value=new Date().toISOString().slice(0,7);
+  $('im').onchange=()=>loadQty(items);
+  loadQty(items);
+
+  const rules=Object.fromEntries((al.data||[]).map(r=>[r.supplier_id,r]));
+  table($('ca'),['Fornecedor','Limite %','Limite R$',''],sp.data.map(s=>{
+    const p=el('input'),a=el('input'); p.type=a.type='number'; p.step='0.1'; a.step='1'; p.value=rules[s.id]?.pct_threshold??5; a.value=rules[s.id]?.abs_threshold_brl??1000;
+    const b=el('button','Salvar','s'); b.onclick=async()=>{ const {error}=await sb.from('alert_rules').upsert({supplier_id:s.id,pct_threshold:Number(p.value),abs_threshold_brl:Number(a.value)},{onConflict:'supplier_id'}); say(error?'Erro ao salvar.':'Limite salvo.'); loadProvisao(); };
+    return [s.name,p,a,b];
+  }));
+}
+async function loadQty(items){
+  const m=$('im').value+'-01';
+  const { data } = await sb.from('unit_inventory').select('item_id,quantity').eq('reference_month',m);
+  const q=Object.fromEntries((data||[]).map(r=>[r.item_id,r.quantity]));
+  table($('cq'),['Fornecedor / item','Quantidade','Origem',''],items.map(i=>{
+    const inp=el('input'); inp.type='number'; inp.min='0'; inp.step='1'; inp.value=q[i.id]??0;
+    const src=el('select'); ['planilha','glpi','fatura'].forEach(s=>src.append(el('option',s)));
+    const b=el('button','Salvar','s'); b.onclick=async()=>{ const {error}=await sb.from('unit_inventory').upsert({item_id:i.id,reference_month:m,quantity:Number(inp.value)||0,source:src.value},{onConflict:'item_id,reference_month'}); say(error?'Erro ao salvar.':'Quantidade salva.'); loadProvisao(); };
+    return [`${i.suppliers.name} · ${i.name}`,inp,src,b];
+  }));
+}
+boot();
+</script>
+</body>
+</html>
