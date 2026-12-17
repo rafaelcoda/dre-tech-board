@@ -49,6 +49,8 @@ button.row:hover{background:#f1f5f4}button.row.on{background:#ecf6f4}
 .tb{display:grid;gap:8px;padding:10px 0;font-size:13px;border-bottom:1px solid #eef0f3;align-items:center}.tb.h{font-size:12px;color:var(--mut);padding:8px 0;border-bottom:1px solid var(--line)}
 .pc{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.pc>div{border:1px solid var(--line);border-radius:10px;padding:12px 14px}.pc small{display:block;font-size:12px;color:var(--mut)}.pc strong{font-size:20px;font-weight:600}
 .empty{padding:22px;text-align:center;color:var(--mut)}
+button.row.grp{background:#fafbfc;font-weight:600}button.row.grp:hover{background:#f1f5f4}.chk{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--mut)}.chk input{min-height:0;width:auto}
+.cfg .w1{width:150px;text-align:left}.cfg .w2{width:90px;text-align:left}.cfg input[type=month]{width:140px}.cfg td>select{max-width:150px}
 #login{max-width:340px;margin:12vh auto;padding:24px;display:grid;gap:10px}
 .cfg h2{margin:22px 0 10px}.cfg .card{padding:14px 16px}.cfg table{width:100%;border-collapse:collapse}.cfg th,.cfg td{padding:8px 10px;text-align:right;border-bottom:1px solid #eef0f3}.cfg th{font-size:12px;color:var(--mut);font-weight:500}.cfg th:first-child,.cfg td:first-child{text-align:left}
 .cfg input[type=number]{width:120px;text-align:right}
@@ -81,6 +83,8 @@ button.row:hover{background:#f1f5f4}button.row.on{background:#ecf6f4}
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><button class="btn" id="nb" type="button">‹ Voltar</button><select id="nstep" aria-label="Meses a deslocar"><option value="1">1 mês</option><option value="2">2 meses</option><option value="3">3 meses</option><option value="4">4 meses</option><option value="5">5 meses</option><option value="6">6 meses</option></select><button class="btn" id="nf" type="button">Avançar ›</button><button class="btn" id="nh" type="button">Mais recente</button></div>
         <select id="fcat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
         <input id="fq" type="search" placeholder="Buscar fornecedor" aria-label="Buscar fornecedor">
+        <div class="seg" id="grp" role="group" aria-label="Agrupar por"></div>
+        <label class="chk"><input type="checkbox" id="plan" checked> Incluir vagas planejadas na folha</label>
         <span class="mut" style="font-size:12px">Linhas por página</span>
         <div class="seg" id="sizes"></div>
       </div>
@@ -95,6 +99,17 @@ button.row:hover{background:#f1f5f4}button.row.on{background:#ecf6f4}
   </div>
 
   <div id="config" class="cfg hide">
+    <h2>Folha salarial · centros de custo</h2>
+    <div class="card scroll"><table id="cc"></table>
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input id="ccn" placeholder="Novo centro de custo" aria-label="Novo centro de custo"><input id="ccz" placeholder="Natureza (ex.: Operar)" aria-label="Natureza"><button class="btn" id="ccadd">Adicionar centro de custo</button></div></div>
+    <h2>Cargos do centro de custo</h2>
+    <div style="margin-bottom:10px"><label>Centro de custo <select id="ccsel"></select></label></div>
+    <div class="card scroll"><table id="cp"></table><div style="margin-top:12px"><button class="btn" id="cpadd">Adicionar cargo</button> <span class="mut">Salário é por pessoa, por mês. Para encerrar um cargo, preencha o mês de fim.</span></div></div>
+    <h2>Parâmetros da folha</h2>
+    <div class="card scroll"><table id="par"></table></div>
+
+    <h2>Categoria e subcategoria dos fornecedores</h2>
+    <div class="card scroll"><table id="cs"></table><datalist id="subs"></datalist></div>
     <h2>Itens e preços unitários contratados</h2>
     <div class="card scroll"><table id="ci"></table>
       <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
@@ -155,72 +170,94 @@ document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>{
 });
 
 // ---------- dados
-let INV=[], VAR=[], PRV=[], MONTHS=[], CUR=null, PREV=null, SUP=[], BASE=[], WIN=[], MAXM=null, MINM=null;
-const S = { sel:null, size:10, page:0, tab:'evo', cat:'', q:'', end:null };
+let INV=[], VAR=[], PRV=[], POS=[], PIL=[], PAR={enc:0.7,benClt:1500,benEst:400}, MONTHS=[], CUR=null, PREV=null, ITEMS=[], SUP=[], WIN=[], DEF=null, FWD=null, MINM=null;
+const S = { sel:null, size:10, page:0, tab:'evo', cat:'', q:'', end:null, group:'none', open:new Set(), planned:true };
 function addM(m,n){ return new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1+n,1)).toISOString().slice(0,10); }
+const m1 = v => String(v).slice(0,10);
 
+async function loadData(){
+  const [i,v,p,pl,po,ts] = await Promise.all([
+    sb.from('invoices').select('id,supplier_id,reference_month,amount_brl,status,due_date,paid_date,invoice_number,payment_method,suppliers(name,subcategory,categories(name)),departments(name),projects(name)').neq('status','cancelled'),
+    sb.from('v_variacao_mensal').select('*'), sb.from('v_provisao_vs_realizado').select('*'),
+    sb.from('pillars').select('id,slug,name,nature,sort_order').order('sort_order'), sb.from('positions').select('*'), sb.from('tech_settings').select('key,value')]);
+  if(i.error){ say('Erro ao carregar as faturas.'); return false; }
+  INV = i.data.map(r=>({ sid:r.supplier_id, sup:r.suppliers?.name||'—', cat:r.suppliers?.categories?.name||'Sem categoria', sub:r.suppliers?.subcategory||'', m:m1(r.reference_month),
+    amt:Number(r.amount_brl)||0, status:r.status, due:r.due_date, paid:r.paid_date, num:r.invoice_number, pay:r.payment_method, dept:r.departments?.name||null, proj:r.projects?.name||null }));
+  VAR=v.data||[]; PRV=p.data||[]; PIL=pl.data||[]; POS=po.data||[];
+  const kv=Object.fromEntries((ts.data||[]).map(r=>[r.key,+r.value]));
+  PAR={ enc:kv.encargos_clt_pct??0.7, benClt:kv.beneficios_clt_mes_brl??1500, benEst:kv.beneficios_estagio_mes_brl??400 };
+  MONTHS=[...new Set(INV.map(x=>x.m))].sort();
+  DEF = MONTHS.at(-1) || new Date().toISOString().slice(0,7)+'-01'; MINM = MONTHS[0] || DEF; FWD = addM(DEF,12);
+  const by=new Map();
+  INV.forEach(x=>{ if(!by.has(x.sid)) by.set(x.sid,{ id:x.sid, sid:x.sid, kind:'sup', name:x.sup, cat:x.cat, sub:x.sub, mon:{}, inv:[] }); const s=by.get(x.sid); s.mon[x.m]=(s.mon[x.m]||0)+x.amt; s.inv.push(x); });
+  ITEMS=[...by.values(), ...PIL.map(p=>({ id:'cc:'+p.id, sid:'cc:'+p.id, kind:'cc', pid:p.id, name:p.name, cat:'Folha salarial', sub:p.nature||'', mon:{}, hcm:{}, inv:[] }))];
+  return true;
+}
 async function start(){
   say('Carregando…');
-  const [i,v,p] = await Promise.all([
-    sb.from('invoices').select('id,supplier_id,reference_month,amount_brl,status,due_date,paid_date,invoice_number,payment_method,suppliers(name,categories(name)),departments(name),projects(name)').neq('status','cancelled'),
-    sb.from('v_variacao_mensal').select('*'),
-    sb.from('v_provisao_vs_realizado').select('*')]);
-  if(i.error){ return say('Erro ao carregar as faturas.'); }
-  INV = i.data.map(r=>({ sid:r.supplier_id, sup:r.suppliers?.name||'—', cat:r.suppliers?.categories?.name||'Sem categoria', m:String(r.reference_month).slice(0,10),
-    amt:Number(r.amount_brl)||0, status:r.status, due:r.due_date, paid:r.paid_date, num:r.invoice_number, pay:r.payment_method, dept:r.departments?.name||null, proj:r.projects?.name||null }));
-  VAR = v.data||[]; PRV = p.data||[];
-  MONTHS = [...new Set(INV.map(x=>x.m))].sort();
-  MAXM = MONTHS.at(-1); MINM = MONTHS[0]; S.end = MAXM;
-  const by = new Map();
-  INV.forEach(x=>{ if(!by.has(x.sid)) by.set(x.sid,{ sid:x.sid, name:x.sup, cat:x.cat, mon:{}, inv:[] }); const s=by.get(x.sid); s.mon[x.m]=(s.mon[x.m]||0)+x.amt; s.inv.push(x); });
-  BASE = [...by.values()];
-  recalc(); S.sel = SUP[0]?.sid || null;
+  if(!(await loadData())) return;
+  S.end = S.end || DEF; recalc(); S.sel = S.sel && SUP.some(x=>x.sid===S.sel) ? S.sel : SUP[0]?.sid || null;
   say(''); drawAll();
 }
+async function refresh(){ if(await loadData()){ recalc(); drawAll(); } }
+
+// ---------- folha
+const posOn = (p,m) => { const a=m1(p.start_month), e=p.end_month?m1(p.end_month):null; return a<=m && (!e||m<=e) && (S.planned || p.status==='preenchida'); };
+function posCost(p){
+  const hc=+p.headcount||0, sal=+p.monthly_salary_brl||0;
+  if(p.contract_type==='clt') return { sal:hc*sal, enc:hc*sal*PAR.enc, ben:hc*PAR.benClt };
+  if(p.contract_type==='estagio') return { sal:hc*sal, enc:0, ben:hc*PAR.benEst };
+  return { sal:hc*sal, enc:0, ben:0 };
+}
+const posTot = p => { const c=posCost(p); return c.sal+c.enc+c.ben; };
+
 function recalc(){
-  CUR = S.end; PREV = addM(CUR,-1); WIN = Array.from({length:12},(_,i)=>addM(CUR,i-11));
-  SUP = BASE.map(s=>{
+  CUR=S.end; PREV=addM(CUR,-1); WIN=Array.from({length:12},(_,i)=>addM(CUR,i-11));
+  SUP = ITEMS.map(s=>{
+    if(s.kind==='cc'){
+      const ps=POS.filter(p=>p.pillar_id===s.pid); s.mon={}; s.hcm={};
+      WIN.forEach(m=>{ const on=ps.filter(p=>posOn(p,m)); s.mon[m]=on.reduce((a,p)=>a+posTot(p),0); s.hcm[m]=on.reduce((a,p)=>a+(+p.headcount||0),0); });
+    }
     s.cur=s.mon[CUR]||0; s.prev=s.mon[PREV]||0; s.delta=s.cur-s.prev; s.win=WIN.reduce((a,m)=>a+(s.mon[m]||0),0);
-    const vr = VAR.filter(r=>r.supplier_id===s.sid && String(r.reference_month).slice(0,10)===CUR && r.qty_ant!=null);
+    if(s.kind==='cc'){ s.hasDetail=true; s.eff={vol:0,pre:0,pon:0}; s.cause = s.delta===0?'—':(s.hcm[CUR]!==s.hcm[PREV]?'Volume':'Preço'); return s; }
+    const vr = VAR.filter(r=>r.supplier_id===s.sid && m1(r.reference_month)===CUR && r.qty_ant!=null);
     s.hasDetail = vr.length>0;
     s.eff = { vol:vr.reduce((a,r)=>a+(+r.efeito_volume_brl||0),0), pre:vr.reduce((a,r)=>a+(+r.efeito_preco_brl||0),0), pon:vr.reduce((a,r)=>a+(+r.efeito_pontual_brl||0),0) };
     const e=Object.entries({Volume:s.eff.vol,'Preço':s.eff.pre,Pontual:s.eff.pon}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))[0];
     s.cause = !s.hasDetail ? 'Sem detalhe' : Math.abs(e[1])>0 ? e[0] : '—';
     return s;
-  }).filter(s=>s.win>0).sort((a,b)=>b.cur-a.cur||b.win-a.win);
-  const cats=[...new Set(SUP.map(s=>s.cat))].sort(), keep=S.cat;
-  const fc=$('fcat'); fc.replaceChildren(); const o0=el('option','Todas as categorias'); o0.value=''; fc.append(o0); cats.forEach(c=>{const o=el('option',c);o.value=c;fc.append(o)}); fc.value=cats.includes(keep)?keep:''; S.cat=fc.value;
+  }).filter(s=>s.win>0);
+  const cats=[...new Set(SUP.map(s=>s.cat))].sort(), keep=S.cat, fc=$('fcat'); fc.replaceChildren(); const o0=el('option','Todas as categorias'); o0.value=''; fc.append(o0); cats.forEach(c=>{const o=el('option',c);o.value=c;fc.append(o)}); fc.value=cats.includes(keep)?keep:''; S.cat=fc.value;
   if(!SUP.some(s=>s.sid===S.sel)) S.sel=SUP[0]?.sid||null;
   $('sub').textContent = `Competência ${mlab(CUR)} · comparado a ${mlab(PREV)}`;
-  $('ttl').textContent = `Fornecedores · ${mlab(WIN[0])} a ${mlab(CUR)}`;
-  const hd=$('hd'); hd.replaceChildren(el('span','Fornecedor'),el('span','Categoria'),...WIN.map(m=>el('span',mlab(m),'r m'+(m===CUR?' cm':''))),el('span','Variação R$','r'),el('span','%','r'),el('span','Causa principal'));
+  $('ttl').textContent = `Fornecedores e folha · ${mlab(WIN[0])} a ${mlab(CUR)}`;
+  $('hd').replaceChildren(el('span','Item'),el('span','Categoria'),...WIN.map(m=>el('span',mlab(m),'r m'+(m===CUR?' cm':''))),el('span','Variação R$','r'),el('span','%','r'),el('span','Causa principal'));
 }
-function shift(dir){
-  const n=+$('nstep').value*dir; let e=addM(S.end,n);
-  if(e>MAXM) e=MAXM; if(e<MINM) e=MINM;
-  S.end=e; S.page=0; recalc(); drawAll();
-}
-$('nb').onclick=()=>shift(-1); $('nf').onclick=()=>shift(1); $('nh').onclick=()=>{ S.end=MAXM; S.page=0; recalc(); drawAll(); };
+function shift(dir){ const n=+$('nstep').value*dir; let e=addM(S.end,n); if(e>FWD) e=FWD; if(e<MINM) e=MINM; S.end=e; S.page=0; recalc(); drawAll(); }
+$('nb').onclick=()=>shift(-1); $('nf').onclick=()=>shift(1); $('nh').onclick=()=>{ S.end=DEF; S.page=0; recalc(); drawAll(); };
+$('plan').onchange=e=>{ S.planned=e.target.checked; recalc(); drawAll(); };
 $('fcat').onchange = e => { S.cat=e.target.value; S.page=0; drawList(); };
 $('fq').oninput = e => { S.q=e.target.value.toLowerCase(); S.page=0; drawList(); };
 $('pv').onclick = () => { S.page=Math.max(0,S.page-1); drawList(); };
 $('nx').onclick = () => { S.page++; drawList(); };
-
 function drawAll(){ drawKpis(); drawList(); drawDetail(); }
 
 // ---------- frame 1: KPIs
 function drawKpis(){
-  const tc=SUP.reduce((a,s)=>a+s.cur,0), tp=SUP.reduce((a,s)=>a+s.prev,0), d=tc-tp;
+  const sp=SUP.filter(s=>s.kind==='sup'), pay=SUP.filter(s=>s.kind==='cc');
+  const sum=(a,k)=>a.reduce((t,s)=>t+s[k],0), pc=(c,p)=>p>0?pctv((c-p)/p*100)+' vs '+mlab(PREV):'—';
+  const sc=sum(sp,'cur'), spv=sum(sp,'prev'), fc=sum(pay,'cur'), fp=sum(pay,'prev'), tc=sc+fc, tp=spv+fp, d=tc-tp;
   const aPagar=INV.filter(x=>x.m===CUR&&(x.status==='pending'||x.status==='overdue')).reduce((a,x)=>a+x.amt,0);
   const venc=INV.filter(x=>x.m===CUR&&x.status==='overdue').length;
-  const alerts=PRV.filter(r=>String(r.reference_month).slice(0,10)===CUR&&r.alerta).length;
-  const top=[...SUP].sort((a,b)=>b.delta-a.delta)[0];
+  const alerts=PRV.filter(r=>m1(r.reference_month)===CUR&&r.alerta).length;
+  const top=[...SUP].sort((a,b)=>b.delta-a.delta)[0], hc=pay.reduce((a,s)=>a+(s.hcm[CUR]||0),0);
   const k=[
-    ['Custo do mês',brl(tc),PREV&&tp?pctv(d/tp*100)+' vs '+mlab(PREV):'—',tone(d)],
-    ['Mês anterior',PREV?brl(tp):'—',PREV?mlab(PREV):'sem histórico',''],
-    ['Variação do mês',PREV?sg(d):'—',d>0?'aumento líquido':d<0?'redução líquida':'sem variação',tone(d)],
+    ['Custo total do mês',brl(tc),pc(tc,tp),tone(d)],
+    ['Fornecedores',brl(sc),pc(sc,spv),tone(sc-spv)],
+    ['Folha salarial',brl(fc),fc?hc+' pessoa(s) · '+pc(fc,fp):'sem cargos ativos neste mês',tone(fc-fp)],
+    ['Variação do mês',tp||tc?sg(d):'—',d>0?'aumento líquido':d<0?'redução líquida':'sem variação',tone(d)],
     ['A pagar no mês',brl(aPagar),venc?venc+' fatura(s) vencida(s)':'nenhuma vencida',venc?'up':''],
-    ['Fornecedores em alerta',String(alerts),'desvio acima do limite de provisão',alerts?'up':'dn'],
+    ['Fornecedores em alerta',String(alerts),'desvio acima do limite',alerts?'up':'dn'],
     ['Maior alta',top&&top.delta>0?top.name:'—',top&&top.delta>0?sg(top.delta):'sem aumentos',top&&top.delta>0?'up':'']
   ];
   $('kpis').replaceChildren(...k.map(([l,v,s,t])=>{ const c=el('div',null,'card kpi'); c.append(el('span',l),el('strong',v),el('em',s,t)); return c; }));
@@ -229,64 +266,89 @@ function drawKpis(){
 // ---------- frame 2: lista
 const CAUSE = { Volume:'t-vol','Preço':'t-pre',Pontual:'t-pon' };
 function filtered(){ return SUP.filter(s=>(!S.cat||s.cat===S.cat)&&(!S.q||s.name.toLowerCase().includes(S.q))); }
+function agg(items){ const mon={}; WIN.forEach(m=>mon[m]=items.reduce((a,i)=>a+(i.mon[m]||0),0)); const cur=mon[CUR], prev=mon[PREV]; return { mon, cur, prev, delta:cur-prev }; }
+function nodes(list){
+  if(S.group==='none') return list.map(it=>({ t:'i', it, lv:0 }));
+  const gb=(arr,f)=>{ const m=new Map(); arr.forEach(x=>{ const k=f(x); if(!m.has(k)) m.set(k,[]); m.get(k).push(x); }); return [...m]; };
+  const byCur=(a,b)=>agg(b.items).cur-agg(a.items).cur;
+  return gb(list,i=>i.cat).map(([cat,its])=>{
+    const key='c:'+cat;
+    const ch = S.group==='cat' ? its.sort((a,b)=>b.cur-a.cur).map(it=>({ t:'i', it, lv:1 }))
+      : gb(its,i=>i.sub||'Sem subcategoria').map(([sub,xs])=>({ t:'g', key:key+'|'+sub, label:sub, items:xs, lv:1, children:xs.sort((a,b)=>b.cur-a.cur).map(it=>({ t:'i', it, lv:2 })) })).sort(byCur);
+    return { t:'g', key, label:cat, items:its, lv:0, children:ch };
+  }).sort(byCur);
+}
+const flat=(n,out)=>{ out.push(n); if(n.t==='g'&&S.open.has(n.key)) n.children.forEach(c=>flat(c,out)); return out; };
 function drawList(){
-  const list=filtered(), total=list.length, pages=Math.max(1,Math.ceil(total/S.size));
+  $('grp').replaceChildren(...[['none','Item a item'],['cat','Categoria'],['sub','Categoria › Subcategoria']].map(([k,l])=>{ const b=el('button',l,S.group===k?'on':''); b.type='button'; b.onclick=()=>{ S.group=k; S.page=0; drawList(); }; return b; }));
+  const top=nodes(filtered()), total=top.length, pages=Math.max(1,Math.ceil(total/S.size));
   S.page=Math.min(S.page,pages-1);
-  const slice=list.slice(S.page*S.size,S.page*S.size+S.size);
+  const slice=top.slice(S.page*S.size,S.page*S.size+S.size).flatMap(n=>flat(n,[]));
   $('sizes').replaceChildren(...[10,20,50].map(n=>{ const b=el('button',String(n),n===S.size?'on':''); b.type='button'; b.onclick=()=>{S.size=n;S.page=0;drawList()}; return b; }));
   const rows=$('rows'); rows.replaceChildren();
-  if(!slice.length) rows.append(el('div','Nenhum fornecedor encontrado.','empty'));
-  slice.forEach(s=>{
-    const b=el('button',null,'gw row'+(s.sid===S.sel?' on':'')); b.type='button'; b.setAttribute('aria-pressed',String(s.sid===S.sel));
-    const t=tone(s.delta), p=s.prev?pctv(s.delta/s.prev*100):'—';
-    const cs=el('span'); cs.append(el('span',s.cause,'tag '+(CAUSE[s.cause]||'t-no')));
-    b.append(el('span',s.name,null,'font-weight:600'),el('span',s.cat,'mut'),...WIN.map(m=>el('span',s.mon[m]?brl(s.mon[m]):'—','r m'+(m===CUR?' cm':''))),el('span',sg(s.delta),'r '+t),el('span',p,'r '+t),cs);
-    b.onclick=()=>{ S.sel=s.sid; drawList(); drawDetail(); };
+  if(!slice.length) rows.append(el('div','Nada encontrado.','empty'));
+  slice.forEach(n=>{
+    const ind=`padding-left:${n.lv*14}px;font-weight:600`;
+    if(n.t==='g'){
+      const a=agg(n.items), open=S.open.has(n.key), t=tone(a.delta);
+      const b=el('button',null,'gw row grp'); b.type='button'; b.setAttribute('aria-expanded',String(open));
+      const f=el('span',null,null,ind); f.append(document.createTextNode((open?'▾ ':'▸ ')+n.label+' '),el('span','('+n.items.length+')','mut',' font-weight:400'));
+      b.append(f,el('span',''),...WIN.map(m=>el('span',a.mon[m]?brl(a.mon[m]):'—','r m'+(m===CUR?' cm':''))),el('span',sg(a.delta),'r '+t),el('span',a.prev?pctv(a.delta/a.prev*100):'—','r '+t),el('span',''));
+      b.onclick=()=>{ open?S.open.delete(n.key):S.open.add(n.key); drawList(); };
+      rows.append(b); return;
+    }
+    const s=n.it, b=el('button',null,'gw row'+(s.sid===S.sel?' on':'')); b.type='button'; b.setAttribute('aria-pressed',String(s.sid===S.sel));
+    const t=tone(s.delta), p=s.prev?pctv(s.delta/s.prev*100):'—', cs=el('span'); cs.append(el('span',s.cause,'tag '+(CAUSE[s.cause]||'t-no')));
+    const cat=el('span',s.sub?s.cat+' › '+s.sub:s.cat,'mut'); cat.title=cat.textContent;
+    b.append(el('span',s.name,null,ind),cat,...WIN.map(m=>el('span',s.mon[m]?brl(s.mon[m]):'—','r m'+(m===CUR?' cm':''))),el('span',sg(s.delta),'r '+t),el('span',p,'r '+t),cs);
+    b.onclick=()=>{ S.sel=s.sid; S.tab='evo'; drawList(); drawDetail(); };
     rows.append(b);
   });
-  const from=total?S.page*S.size+1:0;
-  $('range').textContent=`${from}–${Math.min(total,S.page*S.size+S.size)} de ${total}`;
-  $('nb').disabled=S.end<=MINM; $('nf').disabled=S.end>=MAXM; $('pg').textContent=`${S.page+1} / ${pages}`; $('pv').disabled=S.page===0; $('nx').disabled=S.page>=pages-1;
+  const from=total?S.page*S.size+1:0, unit=S.group==='none'?'':' grupos';
+  $('range').textContent=`${from}–${Math.min(total,S.page*S.size+S.size)} de ${total}${unit}`;
+  $('nb').disabled=S.end<=MINM; $('nf').disabled=S.end>=FWD; $('pg').textContent=`${S.page+1} / ${pages}`; $('pv').disabled=S.page===0; $('nx').disabled=S.page>=pages-1;
 }
 
 // ---------- frame 3: detalhe
-const TABS=[['evo','Evolução'],['why','Por que mudou'],['items','Itens'],['prov','Provisão'],['inv','Faturas'],['dept','Departamentos'],['price','Preço unitário']];
+const TABS_SUP=[['evo','Evolução'],['why','Por que mudou'],['items','Itens'],['prov','Provisão'],['inv','Faturas'],['dept','Departamentos'],['price','Preço unitário']];
+const TABS_CC=[['evo','Evolução'],['cargos','Cargos'],['comp','Composição']];
 function drawDetail(){
   const box=$('detail'); box.replaceChildren();
   const s=SUP.find(x=>x.sid===S.sel);
-  if(!s){ box.append(el('div','Selecione um fornecedor na lista.','empty')); return; }
-  const dh=el('div',null,'dh'), l=el('div'); l.append(el('h2',s.name,null,'font-size:18px'),el('div',`${s.cat} · ${s.inv.length} fatura(s) lançada(s)`,'mut'));
-  const r=el('div',null,null,'text-align:right'); r.append(el('div',CUR?mlab(CUR):'','mut',' font-size:12px'),el('strong',brl(s.cur),null,'font-size:22px;font-weight:600'),el('span',` ${PREV?sg(s.delta)+(s.prev?' ('+pctv(s.delta/s.prev*100)+')':''):''}`,tone(s.delta),'font-size:13px;font-weight:500'));
+  if(!s){ box.append(el('div','Selecione um item na lista.','empty')); return; }
+  const tabsDef = s.kind==='cc' ? TABS_CC : TABS_SUP; if(!tabsDef.some(t=>t[0]===S.tab)) S.tab='evo';
+  const dh=el('div',null,'dh'), l=el('div');
+  l.append(el('h2',s.name,null,'font-size:18px'),el('div',s.kind==='cc'?`Folha salarial${s.sub?' · '+s.sub:''} · ${Math.round(s.hcm[CUR]||0)} pessoa(s) no mês`:`${s.cat}${s.sub?' › '+s.sub:''} · ${s.inv.length} fatura(s) lançada(s)`,'mut'));
+  const r=el('div',null,null,'text-align:right'); r.append(el('div',mlab(CUR),'mut','font-size:12px'),el('strong',brl(s.cur),null,'font-size:22px;font-weight:600'),el('span',` ${sg(s.delta)}${s.prev?' ('+pctv(s.delta/s.prev*100)+')':''}`,tone(s.delta),'font-size:13px;font-weight:500'));
   dh.append(l,r);
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
-  TABS.forEach(([k,lab])=>{ const b=el('button',lab,S.tab===k?'on':''); b.type='button'; b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.tab===k)); b.onclick=()=>{S.tab=k;drawDetail()}; tabs.append(b); });
-  box.append(dh,tabs,VIEWS[S.tab](s));
+  tabsDef.forEach(([k,lab])=>{ const b=el('button',lab,S.tab===k?'on':''); b.type='button'; b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.tab===k)); b.onclick=()=>{S.tab=k;drawDetail()}; tabs.append(b); });
+  box.append(dh,tabs,(s.kind==='cc'?VIEWS_CC:VIEWS)[S.tab](s));
 }
-const rowsFor = (arr,s,m) => arr.filter(r=>r.supplier_id===s.sid && String(r.reference_month).slice(0,10)===m);
+const rowsFor = (arr,s,m) => arr.filter(r=>r.supplier_id===s.sid && m1(r.reference_month)===m);
 const note = t => el('div',t,'empty');
+const gridRow=(cols,cells,cls,align)=>{ const r=el('div',null,'tb'+(cls?' '+cls:'')); r.style.cssText=cols; cells.forEach((c,i)=>{ const x=c instanceof Node?c:el('span',c,(align||[]).includes(i)?'r':''); r.append(x); }); return r; };
+const effRow=(label,hint,w,bg,valTxt,col)=>{ const e=el('div',null,'eff'), a=el('span',label); if(hint) a.append(el('small',hint)); const t=el('div',null,'track'); t.append(el('i',null,null,`width:${w}%;background:${bg}`)); e.append(a,t,el('span',valTxt,'r '+(col||''),'font-weight:600')); return e; };
+const evoView = s => {
+  const vals=WIN.map(m=>s.mon[m]||0), mx=Math.max(1,...vals), w=el('div',null,'bars');
+  WIN.forEach((m,i)=>{ const c=el('div'); c.append(el('span',brl(vals[i]),null,'font-weight:500'),el('i',null,null,`height:${Math.max(6,Math.round(vals[i]/mx*150))}px;background:${m===CUR?'#0f766e':'#cbd5e1'}`),el('span',mlab(m),'mut')); w.append(c); });
+  return w;
+};
 const VIEWS = {
-  evo(s){
-    const ms=WIN, vals=ms.map(m=>s.mon[m]||0), mx=Math.max(1,...vals), w=el('div',null,'bars');
-    ms.forEach((m,i)=>{ const c=el('div'); c.append(el('span',brl(vals[i]),null,'font-weight:500'),el('i',null,null,`height:${Math.max(6,Math.round(vals[i]/mx*150))}px;background:${m===CUR?'#0f766e':'#cbd5e1'}`),el('span',mlab(m),'mut')); w.append(c); });
-    return w;
-  },
+  evo: evoView,
   why(s){
     if(!s.hasDetail) return note('Sem detalhe por item neste mês. Cadastre os itens em Configurações e lance as linhas da fatura para ver quanto veio de volume, preço e eventos pontuais.');
-    const w=el('div',null,null,'display:flex;flex-direction:column;gap:12px'), lead=s.cause;
-    w.append(el('p',s.delta===0?'Sem variação em relação ao mês anterior.':`O custo ${s.delta>0?'subiu':'caiu'} ${brl(s.delta)} em relação a ${mlab(PREV)}, principalmente por ${lead.toLowerCase()}.`,null,'margin:0;font-size:14px'));
+    const w=el('div',null,null,'display:flex;flex-direction:column;gap:12px');
+    w.append(el('p',s.delta===0?'Sem variação em relação ao mês anterior.':`O custo ${s.delta>0?'subiu':'caiu'} ${brl(s.delta)} em relação a ${mlab(PREV)}, principalmente por ${s.cause.toLowerCase()}.`,null,'margin:0;font-size:14px'));
     const m=Math.max(1,Math.abs(s.eff.vol),Math.abs(s.eff.pre),Math.abs(s.eff.pon));
-    [['Volume','quantidade de itens',s.eff.vol],['Preço','valor unitário',s.eff.pre],['Pontual','multas e ajustes',s.eff.pon]].forEach(([n,h,v])=>{
-      const e=el('div',null,'eff'), a=el('span',n); a.append(el('small',h));
-      const t=el('div',null,'track'); t.append(el('i',null,null,`width:${Math.round(Math.abs(v)/m*100)}%;background:${v>0?'#b42318':v<0?'#067647':'#cbd5e1'}`));
-      e.append(a,t,el('span',v?sg(v):'R$ 0','r '+tone(v),'font-weight:600')); w.append(e);
-    });
+    [['Volume','quantidade de itens',s.eff.vol],['Preço','valor unitário',s.eff.pre],['Pontual','multas e ajustes',s.eff.pon]].forEach(([n,h,v])=>w.append(effRow(n,h,Math.round(Math.abs(v)/m*100),v>0?'#b42318':v<0?'#067647':'#cbd5e1',v?sg(v):'R$ 0',tone(v))));
     return w;
   },
   items(s){
     const rs=rowsFor(VAR,s,CUR); if(!rs.length) return note('Sem itens detalhados neste mês.');
-    const t=el('table'); t.style.cssText='width:100%;border-collapse:collapse'; t.className='cfg-t';
+    const t=el('table'); t.style.cssText='width:100%;border-collapse:collapse';
     tbl(t,['Item','Qtd mês ant.','Qtd','Unitário','Total'],rs.map(r=>[r.item,num(r.qty_ant),num(r.qty),r.preco_unit==null?'—':brl(r.preco_unit),brl(r.total_brl)]));
-    const sc=el('div',null,'scroll'); sc.append(t); sc.classList.add('cfg'); return sc;
+    const sc=el('div',null,'scroll cfg'); sc.append(t); return sc;
   },
   prov(s){
     const rs=rowsFor(PRV,s,CUR); if(!rs.length) return note('Sem quantidade prevista para este mês. Preencha em Configurações › Quantidade ativa por mês.');
@@ -297,65 +359,120 @@ const VIEWS = {
   inv(s){
     const arr=[...s.inv].sort((a,b)=>b.m.localeCompare(a.m)); if(!arr.length) return note('Sem faturas.');
     const w=el('div',null,'scroll'), inner=el('div',null,null,'min-width:640px'), cols='grid-template-columns:90px minmax(120px,1.2fr) 110px 120px 100px minmax(100px,1fr)';
-    const h=el('div',null,'tb h'); h.style.cssText=cols; ['Competência','Nº fatura','Vencimento','Valor','Status','Pagamento'].forEach((x,i)=>h.append(el('span',x,i===3?'r':'')));
-    inner.append(h);
+    inner.append(gridRow(cols,['Competência','Nº fatura','Vencimento','Valor','Status','Pagamento'],'h',[3]));
     const ST={paid:['Pago','t-ok'],pending:['Pendente','t-pe'],overdue:['Vencido','t-ov']};
-    arr.slice(0,24).forEach(x=>{ const r=el('div',null,'tb'); r.style.cssText=cols; const st=ST[x.status]||[x.status,'t-no']; const c=el('span'); c.append(el('span',st[0],'tag '+st[1]));
-      r.append(el('span',mlab(x.m)),el('span',x.num||'—'),el('span',dmy(x.due)),el('span',brl(x.amt),'r',' font-weight:500'),c,el('span',x.pay||'—','mut')); inner.append(r); });
+    arr.slice(0,24).forEach(x=>{ const st=ST[x.status]||[x.status,'t-no'], c=el('span'); c.append(el('span',st[0],'tag '+st[1]));
+      inner.append(gridRow(cols,[mlab(x.m),x.num||'—',dmy(x.due),brl(x.amt),c,x.pay||'—'],'',[3])); });
     w.append(inner); return w;
   },
   dept(s){
     const arr=s.inv.filter(x=>x.m===CUR); if(!arr.length) return note('Sem faturas neste mês.');
     const g=new Map(); arr.forEach(x=>{ const k=x.dept||'Sem departamento'; g.set(k,(g.get(k)||0)+x.amt); });
     const tot=[...g.values()].reduce((a,b)=>a+b,0)||1, w=el('div',null,null,'display:flex;flex-direction:column;gap:12px');
-    [...g.entries()].sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>{ const e=el('div',null,'eff'), t=el('div',null,'track'); t.append(el('i',null,null,`width:${Math.round(v/tot*100)}%;background:#0f766e`));
-      e.append(el('span',k),t,el('span',`${brl(v)} · ${(v/tot*100).toFixed(0)}%`,'r',' font-weight:600')); w.append(e); });
+    [...g.entries()].sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>w.append(effRow(k,'',Math.round(v/tot*100),'#0f766e',`${brl(v)} · ${(v/tot*100).toFixed(0)}%`)));
     if(g.size===1&&g.has('Sem departamento')) w.append(el('div','As faturas deste fornecedor ainda não têm departamento atribuído.','mut'));
     return w;
   },
   price(s){
-    const rs=VAR.filter(r=>r.supplier_id===s.sid&&r.preco_unit!=null&&String(r.reference_month).slice(0,10)<=CUR).sort((a,b)=>String(b.reference_month).localeCompare(String(a.reference_month)));
+    const rs=VAR.filter(r=>r.supplier_id===s.sid&&r.preco_unit!=null&&m1(r.reference_month)<=CUR).sort((a,b)=>String(b.reference_month).localeCompare(String(a.reference_month)));
     if(!rs.length) return note('Sem histórico de preço unitário. Ele aparece quando as faturas são lançadas por item.');
-    const prevOf=(r)=>{ const same=rs.filter(x=>x.item_id===r.item_id&&String(x.reference_month)<String(r.reference_month)); return same[0]?.preco_unit; };
+    const prevOf=r=>rs.find(x=>x.item_id===r.item_id&&String(x.reference_month)<String(r.reference_month))?.preco_unit;
     const t=el('table'); t.style.cssText='width:100%;border-collapse:collapse';
-    tbl(t,['Competência','Item','Qtd','Preço unitário','Δ vs mês anterior'],rs.slice(0,24).map(r=>{ const p=prevOf(r), d=p?(r.preco_unit-p)/p*100:null; return [mlab(String(r.reference_month).slice(0,10)),r.item,num(r.qty),brl(r.preco_unit),d==null?'—':el('span',pctv(d),tone(d))]; }));
+    tbl(t,['Competência','Item','Qtd','Preço unitário','Δ vs mês anterior'],rs.slice(0,24).map(r=>{ const p=prevOf(r), d=p?(r.preco_unit-p)/p*100:null; return [mlab(m1(r.reference_month)),r.item,num(r.qty),brl(r.preco_unit),d==null?'—':el('span',pctv(d),tone(d))]; }));
     const sc=el('div',null,'scroll cfg'); sc.append(t); return sc;
+  }
+};
+const VIEWS_CC = {
+  evo: evoView,
+  cargos(s){
+    const ps=POS.filter(p=>p.pillar_id===s.pid).sort((a,b)=>String(a.role).localeCompare(String(b.role)));
+    if(!ps.length) return note('Nenhum cargo neste centro de custo. Cadastre em Configurações › Cargos do centro de custo.');
+    const w=el('div',null,'scroll'), inner=el('div',null,null,'min-width:760px'), cols='grid-template-columns:minmax(150px,1.6fr) 80px 60px 110px 120px 80px 80px 100px';
+    inner.append(gridRow(cols,['Cargo','Tipo','Qtd','Salário unit.','Custo no mês','Início','Fim','Status'],'h',[2,3,4]));
+    ps.forEach(p=>{ const on=posOn(p,CUR); const st=el('span'); st.append(el('span',p.status==='preenchida'?'Preenchida':p.status==='em_contratacao'?'Em contratação':'Planejada','tag '+(p.status==='preenchida'?'t-ok':'t-pe')));
+      inner.append(gridRow(cols,[p.role+(p.seniority?' · '+p.seniority:''),String(p.contract_type).toUpperCase(),num(p.headcount),brl(p.monthly_salary_brl),on?brl(posTot(p)):'—',mlab(m1(p.start_month)),p.end_month?mlab(m1(p.end_month)):'—',st],'',[2,3,4])); });
+    w.append(inner); return w;
+  },
+  comp(s){
+    const on=POS.filter(p=>p.pillar_id===s.pid&&posOn(p,CUR)); if(!on.length) return note('Sem cargos ativos neste mês.');
+    const c=on.reduce((a,p)=>{ const x=posCost(p); a.sal+=x.sal; a.enc+=x.enc; a.ben+=x.ben; return a; },{sal:0,enc:0,ben:0}), tot=c.sal+c.enc+c.ben||1;
+    const w=el('div',null,null,'display:flex;flex-direction:column;gap:12px');
+    w.append(effRow('Salários','base',Math.round(c.sal/tot*100),'#0f766e',`${brl(c.sal)} · ${(c.sal/tot*100).toFixed(0)}%`),effRow('Encargos CLT',`${(PAR.enc*100).toFixed(0)}% do salário`,Math.round(c.enc/tot*100),'#1d4ed8',`${brl(c.enc)} · ${(c.enc/tot*100).toFixed(0)}%`),effRow('Benefícios','VR/VA, saúde, VT',Math.round(c.ben/tot*100),'#92400e',`${brl(c.ben)} · ${(c.ben/tot*100).toFixed(0)}%`));
+    w.append(el('div',`Total do mês: ${brl(tot)} · ${Math.round(s.hcm[CUR]||0)} pessoa(s)`,'mut'));
+    return w;
   }
 };
 
 // ---------- configurações
+const cfgSave = async (p, okMsg, errMsg) => { const r=await p; const bad=r.error||(Array.isArray(r.data)&&!r.data.length); say(bad?(errMsg||'Erro ao salvar.'):okMsg); if(!bad) refresh(); return !bad; };
+const slug = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const mval = d => d ? m1(d).slice(0,7) : '';
+const inp = (type,val,cls,label) => { const i=el('input'); i.type=type; i.value=val??''; if(cls) i.className=cls; i.setAttribute('aria-label',label||''); return i; };
+const opts = (vals,cur) => { const s=el('select'); vals.forEach(([v,l])=>{ const o=el('option',l); o.value=v; s.append(o); }); s.value=cur; return s; };
+
 async function loadConfig(){
-  const [it, sp, al] = await Promise.all([
+  const [it, sp, al, ca, pl] = await Promise.all([
     sb.from('supplier_items').select('id,name,item_type,unit_price_brl,active,suppliers(name)').order('name'),
-    sb.from('suppliers').select('id,name').order('name'), sb.from('alert_rules').select('*')]);
+    sb.from('suppliers').select('id,name,subcategory,category_id').order('name'), sb.from('alert_rules').select('*'),
+    sb.from('categories').select('id,name').order('name'), sb.from('pillars').select('*').order('sort_order')]);
   if(it.error||sp.error) return say('Erro ao carregar configurações (seu e-mail está liberado?).');
   const items=it.data.sort((a,b)=>a.suppliers.name.localeCompare(b.suppliers.name));
+
+  // centros de custo
+  const pls=pl.data||[];
+  tbl($('cc'),['Centro de custo','Natureza',''],pls.map(p=>{ const n=inp('text',p.name,'w1','Nome'), z=inp('text',p.nature||'','w1','Natureza'); n.style.width='220px';
+    const b=el('button','Salvar','btn'); b.onclick=()=>cfgSave(sb.from('pillars').update({name:n.value.trim()||p.name,nature:z.value.trim()||null}).eq('id',p.id).select('id'),'Centro de custo salvo.'); return [n,z,b]; }),'Nenhum centro de custo cadastrado.');
+  $('ccadd').onclick=async()=>{ const n=$('ccn').value.trim(); if(!n) return; const mx=Math.max(-1,...pls.map(p=>p.sort_order||0));
+    const ok=await cfgSave(sb.from('pillars').insert({slug:slug(n)||('cc-'+Date.now()),name:n,nature:$('ccz').value.trim()||null,sort_order:mx+1}).select('id'),'Centro de custo adicionado.','Erro (nome já existe?).'); if(ok){ $('ccn').value=''; $('ccz').value=''; loadConfig(); } };
+  const cur=$('ccsel').value; $('ccsel').replaceChildren(...pls.map(p=>{ const o=el('option',p.name); o.value=p.id; return o; })); if(pls.some(p=>p.id===cur)) $('ccsel').value=cur;
+  $('ccsel').onchange=loadPos; loadPos();
+
+  // parâmetros
+  const P=[['encargos_clt_pct','Encargos CLT sobre o salário (%)',PAR.enc*100,v=>v/100],['beneficios_clt_mes_brl','Benefícios por CLT (R$/mês)',PAR.benClt,v=>v],['beneficios_estagio_mes_brl','Benefícios por estagiário (R$/mês)',PAR.benEst,v=>v]];
+  tbl($('par'),['Parâmetro','Valor',''],P.map(([k,l,v,f])=>{ const i=inp('number',v,'','Valor'); i.step='0.01'; i.min='0'; const b=el('button','Salvar','btn');
+    b.onclick=()=>cfgSave(sb.from('tech_settings').upsert({key:k,value:f(Number(i.value)||0)},{onConflict:'key'}).select('key'),'Parâmetro salvo.'); return [l,i,b]; }));
+
+  // categoria / subcategoria
+  const subs=[...new Set(sp.data.map(s=>s.subcategory).filter(Boolean))].sort(); $('subs').replaceChildren(...subs.map(x=>{ const o=el('option'); o.value=x; return o; }));
+  tbl($('cs'),['Fornecedor','Categoria','Subcategoria',''],sp.data.map(s=>{ const sel=opts([['','Sem categoria'],...(ca.data||[]).map(c=>[c.id,c.name])],s.category_id||''); sel.setAttribute('aria-label','Categoria');
+    const i=inp('text',s.subcategory||'','w1','Subcategoria'); i.setAttribute('list','subs'); const b=el('button','Salvar','btn');
+    b.onclick=()=>cfgSave(sb.from('suppliers').update({category_id:sel.value||null,subcategory:i.value.trim()||null}).eq('id',s.id).select('id'),'Categoria salva.'); return [s.name,sel,i,b]; }));
+
+  // itens, quantidades, alertas
   $('ns').replaceChildren(...sp.data.map(s=>{const o=el('option',s.name);o.value=s.id;return o}));
-  tbl($('ci'),['Fornecedor / item','Tipo','Preço unitário (R$)',''],items.map(i=>{
-    const inp=el('input'); inp.type='number'; inp.step='0.01'; inp.min='0'; inp.value=i.unit_price_brl; inp.setAttribute('aria-label','Preço unitário');
-    const b=el('button','Salvar','btn'); b.onclick=async()=>{ const {error}=await sb.from('supplier_items').update({unit_price_brl:Number(inp.value)||0}).eq('id',i.id); say(error?'Erro ao salvar.':'Preço salvo.'); reloadViews(); };
-    return [`${i.suppliers.name} · ${i.name}`,i.item_type,inp,b]; }));
+  tbl($('ci'),['Fornecedor / item','Tipo','Preço unitário (R$)',''],items.map(i=>{ const x=inp('number',i.unit_price_brl,'','Preço unitário'); x.step='0.01'; x.min='0';
+    const b=el('button','Salvar','btn'); b.onclick=async()=>{ const {error}=await sb.from('supplier_items').update({unit_price_brl:Number(x.value)||0}).eq('id',i.id); say(error?'Erro ao salvar.':'Preço salvo.'); refresh(); };
+    return [`${i.suppliers.name} · ${i.name}`,i.item_type,x,b]; }));
   $('add').onclick=async()=>{ const n=$('nn').value.trim(); if(!n) return;
     const {error}=await sb.from('supplier_items').insert({supplier_id:$('ns').value,name:n,item_type:$('nt').value,unit_price_brl:0}); say(error?'Erro (item já existe?).':'Item adicionado.'); $('nn').value=''; loadConfig(); };
   if(!$('im').value) $('im').value=new Date().toISOString().slice(0,7);
   $('im').onchange=()=>loadQty(items); loadQty(items);
   const rules=Object.fromEntries((al.data||[]).map(r=>[r.supplier_id,r]));
-  tbl($('ca'),['Fornecedor','Limite %','Limite R$',''],sp.data.map(s=>{
-    const p=el('input'),a=el('input'); p.type=a.type='number'; p.step='0.1'; a.step='1'; p.value=rules[s.id]?.pct_threshold??5; a.value=rules[s.id]?.abs_threshold_brl??1000; p.setAttribute('aria-label','Limite %'); a.setAttribute('aria-label','Limite R$');
-    const b=el('button','Salvar','btn'); b.onclick=async()=>{ const {error}=await sb.from('alert_rules').upsert({supplier_id:s.id,pct_threshold:Number(p.value),abs_threshold_brl:Number(a.value)},{onConflict:'supplier_id'}); say(error?'Erro ao salvar.':'Limite salvo.'); reloadViews(); };
+  tbl($('ca'),['Fornecedor','Limite %','Limite R$',''],sp.data.map(s=>{ const p=inp('number',rules[s.id]?.pct_threshold??5,'','Limite %'), a=inp('number',rules[s.id]?.abs_threshold_brl??1000,'','Limite R$'); p.step='0.1'; a.step='1';
+    const b=el('button','Salvar','btn'); b.onclick=async()=>{ const {error}=await sb.from('alert_rules').upsert({supplier_id:s.id,pct_threshold:Number(p.value),abs_threshold_brl:Number(a.value)},{onConflict:'supplier_id'}); say(error?'Erro ao salvar.':'Limite salvo.'); refresh(); };
     return [s.name,p,a,b]; }));
+}
+async function loadPos(){
+  const pid=$('ccsel').value; if(!pid){ tbl($('cp'),['Cargo'],[],'Cadastre um centro de custo primeiro.'); return; }
+  const { data, error } = await sb.from('positions').select('*').eq('pillar_id',pid).order('role');
+  if(error) return say('Erro ao carregar cargos.');
+  tbl($('cp'),['Cargo','Senioridade','Qtd','Salário (R$)','Tipo','Início','Fim','Status',''],(data||[]).map(p=>{
+    const role=inp('text',p.role,'w1','Cargo'), sen=inp('text',p.seniority||'','w2','Senioridade'), hc=inp('number',p.headcount,'','Quantidade'), sal=inp('number',p.monthly_salary_brl,'','Salário'),
+      tp=opts([['clt','CLT'],['estagio','Estágio'],['pj','PJ']],p.contract_type), ini=inp('month',mval(p.start_month),'','Início'), fim=inp('month',mval(p.end_month),'','Fim'),
+      st=opts([['planejada','Planejada'],['em_contratacao','Em contratação'],['preenchida','Preenchida']],p.status);
+    hc.style.width='70px'; hc.min='0'; hc.step='1'; sal.step='0.01'; sal.min='0';
+    const b=el('button','Salvar','btn'); b.onclick=()=>cfgSave(sb.from('positions').update({role:role.value.trim()||p.role,seniority:sen.value.trim()||null,headcount:Number(hc.value)||0,monthly_salary_brl:Number(sal.value)||0,contract_type:tp.value,start_month:ini.value?ini.value+'-01':p.start_month,end_month:fim.value?fim.value+'-01':null,status:st.value}).eq('id',p.id).select('id'),'Cargo salvo.');
+    return [role,sen,hc,sal,tp,ini,fim,st,b]; }),'Nenhum cargo neste centro de custo.');
+  $('cpadd').onclick=async()=>{ const ok=await cfgSave(sb.from('positions').insert({pillar_id:pid,role:'Novo cargo',headcount:1,monthly_salary_brl:0,contract_type:'clt',start_month:new Date().toISOString().slice(0,7)+'-01',status:'planejada'}).select('id'),'Cargo adicionado. Preencha os dados e salve.'); if(ok) loadPos(); };
 }
 async function loadQty(items){
   const m=$('im').value+'-01';
   const { data } = await sb.from('unit_inventory').select('item_id,quantity').eq('reference_month',m);
   const q=Object.fromEntries((data||[]).map(r=>[r.item_id,r.quantity]));
-  tbl($('cq'),['Fornecedor / item','Quantidade','Origem',''],items.map(i=>{
-    const inp=el('input'); inp.type='number'; inp.min='0'; inp.step='1'; inp.value=q[i.id]??0; inp.setAttribute('aria-label','Quantidade');
-    const src=el('select'); ['planilha','glpi','fatura'].forEach(s=>src.append(el('option',s))); src.setAttribute('aria-label','Origem');
-    const b=el('button','Salvar','btn'); b.onclick=async()=>{ const {error}=await sb.from('unit_inventory').upsert({item_id:i.id,reference_month:m,quantity:Number(inp.value)||0,source:src.value},{onConflict:'item_id,reference_month'}); say(error?'Erro ao salvar.':'Quantidade salva.'); reloadViews(); };
-    return [`${i.suppliers.name} · ${i.name}`,inp,src,b]; }));
+  tbl($('cq'),['Fornecedor / item','Quantidade','Origem',''],items.map(i=>{ const x=inp('number',q[i.id]??0,'','Quantidade'); x.min='0'; x.step='1'; const src=opts([['planilha','planilha'],['glpi','glpi'],['fatura','fatura']],'planilha'); src.setAttribute('aria-label','Origem');
+    const b=el('button','Salvar','btn'); b.onclick=async()=>{ const {error}=await sb.from('unit_inventory').upsert({item_id:i.id,reference_month:m,quantity:Number(x.value)||0,source:src.value},{onConflict:'item_id,reference_month'}); say(error?'Erro ao salvar.':'Quantidade salva.'); refresh(); };
+    return [`${i.suppliers.name} · ${i.name}`,x,src,b]; }));
 }
-async function reloadViews(){ const [v,p]=await Promise.all([sb.from('v_variacao_mensal').select('*'),sb.from('v_provisao_vs_realizado').select('*')]); VAR=v.data||VAR; PRV=p.data||PRV; if(SUP.length){ drawKpis(); drawDetail(); } }
 boot();
 </script>
 </body>
