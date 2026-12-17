@@ -102,6 +102,10 @@ button.row.grp{background:#fafbfc;font-weight:600}button.row.grp:hover{backgroun
     <h2>Folha salarial · centros de custo</h2>
     <div class="card scroll"><table id="cc"></table>
       <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input id="ccn" placeholder="Novo centro de custo" aria-label="Novo centro de custo"><input id="ccz" placeholder="Natureza (ex.: Operar)" aria-label="Natureza"><button class="btn" id="ccadd">Adicionar centro de custo</button></div></div>
+    <h2>Centros de custo do orçamento (datalake)</h2>
+    <div class="card scroll"><table id="dl"></table>
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><input id="dlc" placeholder="Código (ex.: 0001000100030009)" aria-label="Código do centro de custo"><input id="dld" placeholder="Descrição" aria-label="Descrição"><button class="btn" id="dladd">Adicionar</button></div>
+      <span class="mut">Os valores mensais são importados do datalake pelo assistente após o cadastro.</span></div>
     <h2>Cargos do centro de custo</h2>
     <div style="margin-bottom:10px"><label>Centro de custo <select id="ccsel"></select></label></div>
     <div class="card scroll"><table id="cp"></table><div style="margin-top:12px"><button class="btn" id="cpadd">Adicionar cargo</button> <span class="mut">Salário é por pessoa, por mês. Para encerrar um cargo, preencha o mês de fim.</span></div></div>
@@ -176,10 +180,10 @@ function addM(m,n){ return new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7)-1+n,1))
 const m1 = v => String(v).slice(0,10);
 
 async function loadData(){
-  const [i,v,p,pl,po,ts] = await Promise.all([
+  const [i,v,p,pl,po,ts,dc,dm] = await Promise.all([
     sb.from('invoices').select('id,supplier_id,reference_month,amount_brl,status,due_date,paid_date,invoice_number,payment_method,suppliers(name,subcategory,categories(name)),departments(name),projects(name)').neq('status','cancelled'),
     sb.from('v_variacao_mensal').select('*'), sb.from('v_provisao_vs_realizado').select('*'),
-    sb.from('pillars').select('id,slug,name,nature,sort_order').order('sort_order'), sb.from('positions').select('*'), sb.from('tech_settings').select('key,value')]);
+    sb.from('pillars').select('id,slug,name,nature,sort_order').order('sort_order'), sb.from('positions').select('*'), sb.from('tech_settings').select('key,value'), sb.from('payroll_cc').select('*').eq('ativo',true), sb.from('payroll_cc_monthly').select('*')]);
   if(i.error){ say('Erro ao carregar as faturas.'); return false; }
   INV = i.data.map(r=>({ sid:r.supplier_id, sup:r.suppliers?.name||'—', cat:r.suppliers?.categories?.name||'Sem categoria', sub:r.suppliers?.subcategory||'', m:m1(r.reference_month),
     amt:Number(r.amount_brl)||0, status:r.status, due:r.due_date, paid:r.paid_date, num:r.invoice_number, pay:r.payment_method, dept:r.departments?.name||null, proj:r.projects?.name||null }));
@@ -191,6 +195,8 @@ async function loadData(){
   const by=new Map();
   INV.forEach(x=>{ if(!by.has(x.sid)) by.set(x.sid,{ id:x.sid, sid:x.sid, kind:'sup', name:x.sup, cat:x.cat, sub:x.sub, mon:{}, inv:[] }); const s=by.get(x.sid); s.mon[x.m]=(s.mon[x.m]||0)+x.amt; s.inv.push(x); });
   ITEMS=[...by.values(), ...PIL.map(p=>({ id:'cc:'+p.id, sid:'cc:'+p.id, kind:'cc', pid:p.id, name:p.name, cat:'Folha salarial', sub:p.nature||'', mon:{}, hcm:{}, inv:[] }))];
+  (dc.data||[]).forEach(c=>{ const it={ id:'dl:'+c.codigo, sid:'dl:'+c.codigo, kind:'dl', code:c.codigo, name:c.descricao||c.codigo, cat:'Folha salarial', sub:'Datalake', mon:{}, hcm:{}, inv:[] };
+    (dm.data||[]).filter(r=>r.codigo===c.codigo).forEach(r=>{ const m=m1(r.reference_month); it.mon[m]=Number(r.folha_brl)||0; it.hcm[m]=Number(r.qtd)||0; }); ITEMS.push(it); });
   return true;
 }
 async function start(){
@@ -214,6 +220,7 @@ const posTot = p => { const c=posCost(p); return c.sal+c.enc+c.ben; };
 function recalc(){
   CUR=S.end; PREV=addM(CUR,-1); WIN=Array.from({length:12},(_,i)=>addM(CUR,i-11));
   SUP = ITEMS.map(s=>{
+    if(s.kind==='dl'){ s.cur=s.mon[CUR]||0; s.prev=s.mon[PREV]||0; s.delta=s.cur-s.prev; s.win=WIN.reduce((a,m)=>a+(s.mon[m]||0),0); s.hasDetail=true; s.eff={vol:0,pre:0,pon:0}; s.cause=s.delta===0?'—':(s.hcm[CUR]!==s.hcm[PREV]?'Volume':'Preço'); return s; }
     if(s.kind==='cc'){
       const ps=POS.filter(p=>p.pillar_id===s.pid); s.mon={}; s.hcm={};
       WIN.forEach(m=>{ const on=ps.filter(p=>posOn(p,m)); s.mon[m]=on.reduce((a,p)=>a+posTot(p),0); s.hcm[m]=on.reduce((a,p)=>a+(+p.headcount||0),0); });
@@ -244,7 +251,7 @@ function drawAll(){ drawKpis(); drawList(); drawDetail(); }
 
 // ---------- frame 1: KPIs
 function drawKpis(){
-  const sp=SUP.filter(s=>s.kind==='sup'), pay=SUP.filter(s=>s.kind==='cc');
+  const sp=SUP.filter(s=>s.kind==='sup'), pay=SUP.filter(s=>s.kind==='cc'||s.kind==='dl');
   const sum=(a,k)=>a.reduce((t,s)=>t+s[k],0), pc=(c,p)=>p>0?pctv((c-p)/p*100)+' vs '+mlab(PREV):'—';
   const sc=sum(sp,'cur'), spv=sum(sp,'prev'), fc=sum(pay,'cur'), fp=sum(pay,'prev'), tc=sc+fc, tp=spv+fp, d=tc-tp;
   const aPagar=INV.filter(x=>x.m===CUR&&(x.status==='pending'||x.status==='overdue')).reduce((a,x)=>a+x.amt,0);
@@ -311,19 +318,20 @@ function drawList(){
 
 // ---------- frame 3: detalhe
 const TABS_SUP=[['evo','Evolução'],['why','Por que mudou'],['items','Itens'],['prov','Provisão'],['inv','Faturas'],['dept','Departamentos'],['price','Preço unitário']];
+const TABS_DL=[['evo','Evolução'],['orig','Origem']];
 const TABS_CC=[['evo','Evolução'],['cargos','Cargos'],['comp','Composição']];
 function drawDetail(){
   const box=$('detail'); box.replaceChildren();
   const s=SUP.find(x=>x.sid===S.sel);
   if(!s){ box.append(el('div','Selecione um item na lista.','empty')); return; }
-  const tabsDef = s.kind==='cc' ? TABS_CC : TABS_SUP; if(!tabsDef.some(t=>t[0]===S.tab)) S.tab='evo';
+  const tabsDef = s.kind==='cc' ? TABS_CC : s.kind==='dl' ? TABS_DL : TABS_SUP; if(!tabsDef.some(t=>t[0]===S.tab)) S.tab='evo';
   const dh=el('div',null,'dh'), l=el('div');
-  l.append(el('h2',s.name,null,'font-size:18px'),el('div',s.kind==='cc'?`Folha salarial${s.sub?' · '+s.sub:''} · ${Math.round(s.hcm[CUR]||0)} pessoa(s) no mês`:`${s.cat}${s.sub?' › '+s.sub:''} · ${s.inv.length} fatura(s) lançada(s)`,'mut'));
+  l.append(el('h2',s.name,null,'font-size:18px'),el('div',s.kind==='cc'||s.kind==='dl'?`Folha salarial${s.sub?' · '+s.sub:''} · ${Math.round(s.hcm[CUR]||0)} pessoa(s) no mês`:`${s.cat}${s.sub?' › '+s.sub:''} · ${s.inv.length} fatura(s) lançada(s)`,'mut'));
   const r=el('div',null,null,'text-align:right'); r.append(el('div',mlab(CUR),'mut','font-size:12px'),el('strong',brl(s.cur),null,'font-size:22px;font-weight:600'),el('span',` ${sg(s.delta)}${s.prev?' ('+pctv(s.delta/s.prev*100)+')':''}`,tone(s.delta),'font-size:13px;font-weight:500'));
   dh.append(l,r);
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   tabsDef.forEach(([k,lab])=>{ const b=el('button',lab,S.tab===k?'on':''); b.type='button'; b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.tab===k)); b.onclick=()=>{S.tab=k;drawDetail()}; tabs.append(b); });
-  box.append(dh,tabs,(s.kind==='cc'?VIEWS_CC:VIEWS)[S.tab](s));
+  box.append(dh,tabs,(s.kind==='cc'?VIEWS_CC:s.kind==='dl'?VIEWS_DL:VIEWS)[S.tab](s));
 }
 const rowsFor = (arr,s,m) => arr.filter(r=>r.supplier_id===s.sid && m1(r.reference_month)===m);
 const note = t => el('div',t,'empty');
@@ -382,6 +390,7 @@ const VIEWS = {
     const sc=el('div',null,'scroll cfg'); sc.append(t); return sc;
   }
 };
+const VIEWS_DL = { evo: evoView, orig:s=>note('Centro de custo '+s.code+' (orçamento/Protheus). Valores vindos do datalake (easy365_folha_hist): folha mensal e pessoas ativas. Se o salário estiver vazio na origem, a folha aparece subestimada ou zerada.') };
 const VIEWS_CC = {
   evo: evoView,
   cargos(s){
@@ -427,6 +436,10 @@ async function loadConfig(){
   const cur=$('ccsel').value; $('ccsel').replaceChildren(...pls.map(p=>{ const o=el('option',p.name); o.value=p.id; return o; })); if(pls.some(p=>p.id===cur)) $('ccsel').value=cur;
   $('ccsel').onchange=loadPos; loadPos();
 
+  const dcs=(await sb.from('payroll_cc').select('*').order('codigo')).data||[];
+  tbl($('dl'),['Código','Descrição','Ativo',''],dcs.map(c=>{ const d=inp('text',c.descricao||'','w1','Descrição'); d.style.width='240px'; const a=inp('checkbox','','','Ativo'); a.checked=c.ativo; const b=el('button','Salvar','btn');
+    b.onclick=()=>cfgSave(sb.from('payroll_cc').update({descricao:d.value.trim()||null,ativo:a.checked}).eq('codigo',c.codigo).select('codigo'),'Salvo.'); return [c.codigo,d,a,b]; }),'Nenhum centro de custo do datalake.');
+  $('dladd').onclick=async()=>{ const c=$('dlc').value.replace(/\D/g,''); if(!c) return; const ok=await cfgSave(sb.from('payroll_cc').insert({codigo:c,descricao:$('dld').value.trim()||null}).select('codigo'),'Adicionado. Peça ao assistente para importar os valores.','Erro (código já existe?).'); if(ok){ $('dlc').value=''; $('dld').value=''; loadConfig(); } };
   // parâmetros
   const P=[['encargos_clt_pct','Encargos CLT sobre o salário (%)',PAR.enc*100,v=>v/100],['beneficios_clt_mes_brl','Benefícios por CLT (R$/mês)',PAR.benClt,v=>v],['beneficios_estagio_mes_brl','Benefícios por estagiário (R$/mês)',PAR.benEst,v=>v]];
   tbl($('par'),['Parâmetro','Valor',''],P.map(([k,l,v,f])=>{ const i=inp('number',v,'','Valor'); i.step='0.01'; i.min='0'; const b=el('button','Salvar','btn');
